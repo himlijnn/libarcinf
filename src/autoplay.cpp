@@ -15,8 +15,6 @@
 #include "offset.hpp"
 #include "trampoline.hpp"
 
-#if enableAutoplayHook
-
 struct ApSite
 {
     uint32_t at;      // 站点偏移
@@ -379,16 +377,3 @@ void installAutoplayHook()
         g_ap_scan.cave = makeTrampCave(g_ap_entry_save, g_ap_scan.addr + 16);
     }
 }
-
-#else
-
-void installAutoplayHook()
-{
-}
-
-void autoplayApply(int on)
-{
-    (void)on;
-}
-
-#endif

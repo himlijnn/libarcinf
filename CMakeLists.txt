@@ -16,6 +16,7 @@ add_library(arcinf SHARED
     src/autoplay.cpp
     src/security.cpp
     src/potential.cpp
+    src/audio.cpp
 )
 
 target_include_directories(arcinf PRIVATE src)

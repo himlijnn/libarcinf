@@ -52,13 +52,9 @@ int settingsIsAwakened(int id)
 // 值变化后推给下游模块。两个 apply 都是幂等的，值没变直接返回。
 static void applyToggle(int on)
 {
-#if enableAutoplayHook
     autoplayApply(on);
 #if enableSecurityHook
     securityApply(on);
-#endif
-#else
-    (void)on;
 #endif
 }
 
@@ -110,9 +106,7 @@ namespace getPrefs
             return;
         g_autoPlayLoaded = true;
         g_autoPlay = gameGetBool(PREF_KEY_AUTOPLAY, 0);
-#if enableAutoplayHook
         applyToggle(g_autoPlay);
-#endif
     }
 
     void ShowPotential()

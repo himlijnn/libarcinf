@@ -23,15 +23,14 @@ extern "C" __attribute__((visibility("default"))) jint JNICALL JNI_OnLoad(JavaVM
         return JNI_VERSION_1_6;
 
     installSkillHook();
+    installAudioHook();
     installVideoHook();
     installSettingsHook();
     installPotentialHook();
-
-#if enableAutoplayHook
     installAutoplayHook();
+
 #if enableSecurityHook
     installSecurityHook();
-#endif
 #endif
 
     return JNI_VERSION_1_6;

@@ -5,8 +5,7 @@
 
 /* 编译选项 */
 
-#define enableAutoplayHook true
-#define enableSecurityHook (enableAutoplayHook && true)
+#define enableSecurityHook true
 
 /* 常用字符串 */
 
@@ -120,6 +119,28 @@
 #define OFF_VT_SET_OPACITY 0x470
 #define OFF_VT_SET_CASCADE_OPACITY 0x488
 #define OFF_VT_SET_TEXTURE 0x518
+
+/* 曲目预览覆盖 */
+
+#define OFF_PlaySongPreview 0x8C4C08
+
+struct PreviewOverride
+{
+    const char *songId;
+    uint8_t ratingClass;
+    uint32_t audioPreview;
+    uint32_t audioPreviewEnd;
+};
+
+inline constexpr PreviewOverride kPreviewOverrides[] = {
+    {"axiumcrisis", 3, 45880, 68470},
+    {"dropdead", 3, 20080, 38440},
+    {"ignotus", 3, 82940, 103050},
+    {"pragmatism", 3, 115860, 133790},
+    {"redandblue", 3, 94500, 112500},
+    {"singularity", 3, 87770, 106970},
+    {"viciousheroism", 3, 16820, 36310},
+};
 
 /* 定数表 */
 

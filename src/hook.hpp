@@ -9,6 +9,7 @@ void installSettingsHook();
 void installAutoplayHook();
 void installSecurityHook();
 void installPotentialHook();
+void installAudioHook();
 
 // 存档读写由 settings.cpp 实现，其它模块只读内存
 
