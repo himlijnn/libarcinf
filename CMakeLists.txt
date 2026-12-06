@@ -17,6 +17,7 @@ add_library(arcinf SHARED
     src/security.cpp
     src/potential.cpp
     src/audio.cpp
+    src/konzetsu.cpp
 )
 
 target_include_directories(arcinf PRIVATE src)

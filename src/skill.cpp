@@ -232,6 +232,7 @@ int64_t setupSkill(int64_t obj, int char_id)
     // 玩家未打开设置界面点选，也能加载 auto 开关状态
     getPrefs::Awakened();
     getPrefs::AutoPlay();
+    getPrefs::Konzetsu();
 
     *reinterpret_cast<int *>(obj + 12) = char_id;
     *reinterpret_cast<uint8_t *>(obj + 201) = 0;

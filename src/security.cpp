@@ -15,9 +15,21 @@ static bool g_patchApplied = false;
 // MOV W9, #1
 static constexpr uint32_t kForceNotSavedInstruction = 0x52800029;
 
+static bool shouldForceNotSaved()
+{
+    if (settingsIsAutoPlay())
+        return true;
+#if enableKonzetsuSecurityHook
+    if (settingsIsKonzetsuAny())
+        return true;
+#endif
+    return false;
+}
+
 void securityApply(int on)
 {
-    const bool enable = on != 0;
+    (void)on;
+    const bool enable = shouldForceNotSaved();
     if (enable == g_patchApplied)
         return;
 
@@ -26,10 +38,15 @@ void securityApply(int on)
     g_patchApplied = enable;
 }
 
+int securityIsNotSaved(void)
+{
+    return g_patchApplied ? 1 : 0;
+}
+
 void installSecurityHook()
 {
     g_originalInstruction = readWord(g_base + OFF_SEC_NOTSAVED_SET);
-    securityApply(settingsIsAutoPlay());
+    securityApply(shouldForceNotSaved());
 }
 
 #else
@@ -41,6 +58,11 @@ void installSecurityHook()
 void securityApply(int on)
 {
     (void)on;
+}
+
+int securityIsNotSaved(void)
+{
+    return 0;
 }
 
 #endif

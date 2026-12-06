@@ -6,6 +6,7 @@
 /* 编译选项 */
 
 #define enableSecurityHook true
+#define enableKonzetsuSecurityHook true
 
 /* 常用字符串 */
 
@@ -64,6 +65,20 @@
 #define OFF_SET_PTT_OFFLINE 0x159C570 // Unavailable Offline 分支
 #define OFF_SET_PTT_GET 0x19BF1E8     // 读 showPotential（cfg[0x10]）
 #define OFF_SET_PTT_TAP 0x18FB798     // 原实现走网络提交
+
+// SettingsDialog（Challenge 分类与选项行构造）
+#define OFF_SettingsDialog_createMainContentBase 0x159BFB4
+#define OFF_SettingsDialog_addCategoryHeader 0x99BE58
+#define OFF_SettingsOptionRow_create 0xF2F6A8
+#define OFF_SettingsGroup_create 0x13DAF84
+#define OFF_ListView_pushBackCustomItem 0xA14348
+#define OFF_I18n 0x1A8458C
+
+/* Konzetsu Challenge */
+
+#define OFF_Konzetsu_ObscurePath 0x1633B50                  // bl #0x149c80c (challenge == 1)
+#define OFF_LogicChart_setupNotesFromParsed_Warp 0x1765A1C  // bl #0x149c80c (challenge == 2)
+#define OFF_LogicChart_setupNotesFromParsed_Bound 0x1766698 // mov w26, w0 (challenge == 3)
 
 /* Credits */
 

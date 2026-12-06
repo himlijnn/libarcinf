@@ -721,7 +721,7 @@ static void onOfflineResult(void *scene, int flag)
 
     reinterpret_cast<PFN_OfflineResult>(g_offlineResult.cave)(scene, flag);
 
-    if (!showPotentialOn())
+    if (!showPotentialOn() || securityIsNotSaved())
     {
         g_pendingValid = false;
         return;
