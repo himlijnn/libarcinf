@@ -22,6 +22,7 @@ extern "C" __attribute__((visibility("default"))) jint JNICALL JNI_OnLoad(JavaVM
     if (!safeModuleBase())
         return JNI_VERSION_1_6;
 
+    startSyncAssets(vm);
     installSkillHook();
     installAudioHook();
     installVideoHook();

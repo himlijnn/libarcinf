@@ -10,6 +10,7 @@ set(CMAKE_VISIBILITY_INLINES_HIDDEN ON)
 
 add_library(arcinf SHARED
     src/main.cpp
+    src/sync.cpp
     src/settings.cpp
     src/skill.cpp
     src/video.cpp
@@ -22,7 +23,7 @@ add_library(arcinf SHARED
 
 target_include_directories(arcinf PRIVATE src)
 
-target_link_libraries(arcinf PRIVATE ${CMAKE_DL_LIBS})
+target_link_libraries(arcinf PRIVATE ${CMAKE_DL_LIBS} z)
 
 set(ARCINF_CXX_FLAGS
     -O2
