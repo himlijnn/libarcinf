@@ -343,10 +343,51 @@ static int pttGetX1000(void)
     return g_cached;
 }
 
+static int g_beyondCount = -1;
+
 static void pttInvalidate(void)
 {
     g_attempted = false;
     g_cached = 0;
+    g_beyondCount = -1;
+}
+
+int potentialCountBeyondScores(void)
+{
+    if (g_beyondCount >= 0)
+        return g_beyondCount;
+    if (!loadSqlite())
+        return 0;
+
+    void *db = nullptr;
+    if (g_sqlite.open_v2(st3Path(), &db, kSqliteOpenReadOnly, nullptr) != kSqliteOk || !db)
+    {
+        if (db)
+            g_sqlite.close(db);
+        return 0;
+    }
+
+    int count = 0;
+    void *stmt = nullptr;
+    static const char kSql[] = "SELECT DISTINCT songId FROM scores WHERE songDifficulty = 3";
+    if (g_sqlite.prepare_v2(db, kSql, -1, &stmt, nullptr) == kSqliteOk && stmt)
+    {
+        while (g_sqlite.step(stmt) == kSqliteRow)
+        {
+            const unsigned char *text = g_sqlite.column_text(stmt, 0);
+            if (!text)
+                continue;
+            if (lookupConstantX10(reinterpret_cast<const char *>(text), 3) > 0)
+                ++count;
+        }
+        g_sqlite.finalize(stmt);
+    }
+    g_sqlite.close(db);
+
+    if (count < 0)
+        count = 0;
+    g_beyondCount = count;
+    return g_beyondCount;
 }
 
 // 开关 + 面板接管
@@ -384,6 +425,7 @@ static void *g_lastPanel = nullptr;
 // 被临时改过的字段，跑完原函数要原样放回
 struct PanelPatch
 {
+    int oldKind = 0;
     int oldPtt = 0;
     bool pttFilled = false;
 };
@@ -397,7 +439,9 @@ struct PanelPatch
 // 只有我们自己的评分面板才能做旧值替换。
 static void preparePanel(void *self, PanelPatch &patch, int ptt, bool onlyOurs)
 {
-    *reinterpret_cast<int *>(static_cast<char *>(self) + kOffCellKind) = kKindOnline;
+    int *kindPtr = reinterpret_cast<int *>(static_cast<char *>(self) + kOffCellKind);
+    patch.oldKind = *kindPtr;
+    *kindPtr = kKindOnline;
 
     void *user = *reinterpret_cast<void **>(static_cast<char *>(self) + kOffCellUser);
     if (!user)
@@ -414,7 +458,7 @@ static void preparePanel(void *self, PanelPatch &patch, int ptt, bool onlyOurs)
 
 static void restorePanel(void *self, const PanelPatch &patch)
 {
-    *reinterpret_cast<int *>(static_cast<char *>(self) + kOffCellKind) = kKindOffline;
+    *reinterpret_cast<int *>(static_cast<char *>(self) + kOffCellKind) = patch.oldKind;
 
     if (!patch.pttFilled)
         return;
@@ -621,6 +665,29 @@ static void playPttChange(void *panel, int delta, int newPtt)
     reinterpret_cast<PFN_AnimateRating>(g_base + OFF_UserCellAnimateRating)(panel, delta);
 }
 
+static uintptr_t renderFakeOnlineOffRating(void *panel, bool ours)
+{
+    PanelPatch patch;
+    preparePanel(panel, patch, kPttNoData, ours);
+    const uintptr_t ret = reinterpret_cast<PFN_Panel>(g_panel.cave)(panel);
+    restorePanel(panel, patch);
+    if (ours)
+        fakeOnlineApplyToUserCell(panel, panelRootOf(panel));
+    if (void *root = panelRootOf(panel))
+    {
+        void *box = childByName(root, "rating_text_container");
+        void *candidates[3] = {g_topBar, box, root};
+        for (void *p : candidates)
+        {
+            if (!p)
+                continue;
+            if (void *change = childByName(p, "rating_change"))
+                gameVcall<void (*)(void *, int)>(change, OFF_VT_SET_VISIBLE, 0);
+        }
+    }
+    return ret;
+}
+
 void potentialOnToggled(int on)
 {
     pttInvalidate();
@@ -632,7 +699,10 @@ void potentialOnToggled(int on)
 
     if (!on)
     {
-        hideRatingUi(panel);
+        if (fakeOnlineIsOnlineMode())
+            renderFakeOnlineOffRating(panel, pttContainerOf(panel) != nullptr);
+        else
+            hideRatingUi(panel);
         return;
     }
 
@@ -659,14 +729,21 @@ static uintptr_t onPanel(void *self)
     if (!self)
         return reinterpret_cast<PFN_Panel>(g_panel.cave)(self);
 
+    const int kind = *reinterpret_cast<int *>(static_cast<char *>(self) + kOffCellKind);
+    if (kind != kKindOnline && kind != kKindOffline)
+        return reinterpret_cast<PFN_Panel>(g_panel.cave)(self);
+
     const bool ours = (pttContainerOf(self) != nullptr);
     if (ours || !g_lastPanel)
         g_lastPanel = self;
 
     if (!showPotentialOn())
     {
+        if (fakeOnlineIsOnlineMode())
+            return renderFakeOnlineOffRating(self, ours);
+        const uintptr_t ret = reinterpret_cast<PFN_Panel>(g_panel.cave)(self);
         hideRatingUi(self);
-        return reinterpret_cast<PFN_Panel>(g_panel.cave)(self);
+        return ret;
     }
 
     int ptt = pttGetX1000();
@@ -680,6 +757,9 @@ static uintptr_t onPanel(void *self)
     const uintptr_t ret = reinterpret_cast<PFN_Panel>(g_panel.cave)(self);
 
     restorePanel(self, patch);
+
+    if (ours)
+        fakeOnlineApplyToUserCell(self, panelRootOf(self));
 
     // 画成「无数据」时不参与动画。必须清 pending：结算时算成功、
     // 渲染时却算失败会让标记滞留，之后拿过期旧值覆盖真实 ptt。
@@ -748,8 +828,19 @@ static bool onTopBarInit(void *self, void *name, int a2, int a3, int a4, void *d
 {
     g_topBar = self;
     g_lastPanel = nullptr;
-    return reinterpret_cast<PFN_TopBarInit>(g_topBarInit.cave)(self, name, a2, a3, a4, delegate,
-                                                               a6);
+    bool ok = reinterpret_cast<PFN_TopBarInit>(g_topBarInit.cave)(self, name, a2, a3, a4, delegate,
+                                                                  a6);
+    if (ok)
+        fakeOnlineOnTopBarInit(self, name, a2, a3, a4, delegate, a6);
+    return ok;
+}
+
+int potentialGetX1000(void)
+{
+    if (!showPotentialOn())
+        return -1;
+    const int v = pttGetX1000();
+    return (v == -2) ? -1 : v;
 }
 
 void installPotentialHook()

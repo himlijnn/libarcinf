@@ -349,42 +349,12 @@ static void installCreditsHook()
 //   不能写成 vtable[336]（那会取到 2688 字节处的别的虚函数）
 
 typedef void *(*PFN_CreateUiNode)(void *);
-typedef void *(*PFN_GetChildByName)(void *, void *);
-typedef void (*PFN_SetBool)(void *, int);
-
-static constexpr size_t kVtGetChildByName = 528; // 0x210
-static constexpr size_t kVtSetVisible = 336;     // 0x150
-static constexpr size_t kVtSetEnabled = 1368;    // 0x558
 
 static Trampoline g_createUiNode;
 
-static const char *const kLoginHide[] = {
-    "login_button",
-    "register_button",
-};
-
 static void hideLoginParts(void *root)
 {
-    auto getChildByName =
-        reinterpret_cast<PFN_GetChildByName>(vtableSlot(root, kVtGetChildByName));
-    if (!getChildByName)
-        return;
-
-    for (const char *name : kLoginHide)
-    {
-        ScopedGameStr gameName(name);
-        void *child = getChildByName(root, gameName.get());
-        if (!child)
-            continue;
-
-        auto setEnabled = reinterpret_cast<PFN_SetBool>(vtableSlot(child, kVtSetEnabled));
-        if (setEnabled)
-            setEnabled(child, 0);
-
-        auto setVisible = reinterpret_cast<PFN_SetBool>(vtableSlot(child, kVtSetVisible));
-        if (setVisible)
-            setVisible(child, 0);
-    }
+    fakeOnlineOnLoggedOutNetworkLoaded(root);
 }
 
 static void *onCreateUiNode(void *path)

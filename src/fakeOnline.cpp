@@ -1,0 +1,1434 @@
+// 伪在线功能模块（LoggedOutNetwork / RegisterEnterName / LoggedInNetwork / BannerSelectLayer / Presets / TopBar）
+
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <dlfcn.h>
+
+#include "game.hpp"
+#include "hook.hpp"
+#include "offset.hpp"
+#include "trampoline.hpp"
+
+#if !enableFakeOnline
+
+namespace
+{
+constexpr size_t kVtSetEnabled = 1368; // 0x558
+void *g_lastLoggedOutRoot = nullptr;
+Trampoline g_loggedOutNetworkInit;
+
+static void setNodeVisible(void *node, int vis)
+{
+    if (node)
+        gameVcall<void (*)(void *, int)>(node, OFF_VT_SET_VISIBLE, vis);
+}
+
+static void setNodeEnabled(void *node, int en)
+{
+    if (node)
+        gameVcall<void (*)(void *, int)>(node, kVtSetEnabled, en);
+}
+
+static void setLabel(void *node, const char *text)
+{
+    if (!node)
+        return;
+    withGameStr(text, [&](void *str)
+                {
+        reinterpret_cast<void (*)(void *, void *)>(g_base + OFF_LabelSetString)(node, str);
+        return true; });
+}
+
+static void *onLoggedOutNetworkInit(void *self, void *a1, void *a2, void *a3, void *a4, void *a5, void *a6, void *a7)
+{
+    typedef void *(*PFN_Init)(void *, void *, void *, void *, void *, void *, void *, void *);
+    void *ret = reinterpret_cast<PFN_Init>(g_loggedOutNetworkInit.cave)(
+        self, a1, a2, a3, a4, a5, a6, a7);
+    if (ret && g_lastLoggedOutRoot)
+        fakeOnlineSetupLoggedOutNetwork(g_lastLoggedOutRoot);
+    return ret;
+}
+} // namespace
+
+bool fakeOnlineIsOnlineMode(void) { return false; }
+void fakeOnlineLoadPresets(int out3[3]) { out3[0] = out3[1] = out3[2] = -1; }
+void fakeOnlineSavePresets(const int[3]) {}
+void fakeOnlineOnTopBarInit(void *, const void *, int, int, int, void *, int) {}
+void fakeOnlineApplyToUserCell(void *, void *) {}
+
+void fakeOnlineOnLoggedOutNetworkLoaded(void *root)
+{
+    g_lastLoggedOutRoot = root;
+}
+
+void fakeOnlineSetupLoggedOutNetwork(void *root)
+{
+    if (!root)
+        return;
+    if (void *loginBtn = childByName(root, "login_button"))
+    {
+        setNodeVisible(loginBtn, 0);
+        setNodeEnabled(loginBtn, 0);
+    }
+    if (void *regBtn = childByName(root, "register_button"))
+    {
+        setNodeVisible(regBtn, 0);
+        setNodeEnabled(regBtn, 0);
+    }
+    if (void *hint = childByName(root, "login_hint"))
+        setLabel(hint, " ");
+    if (void *warn = childByName(root, "login_hint_warning"))
+        setLabel(warn, "shhh... let's not leak our hard work");
+}
+
+void installFakeOnlineHook()
+{
+    g_loggedOutNetworkInit = installTrampoline(
+        g_base + OFF_LoggedOutNetwork_init,
+        reinterpret_cast<void *>(&onLoggedOutNetworkInit));
+}
+
+#else
+
+namespace
+{
+static constexpr char PREF_KEY_FAKE_ONLINE[] = "fakeOnline";
+static constexpr char PREF_KEY_OFFLINE_USERNAME[] = "fakeUsername";
+static constexpr char PREF_KEY_OFFLINE_BANNER[] = "fakeBanner";
+static constexpr char PREF_KEY_OFFLINE_PRESETS[] = "fakeCharPresets";
+constexpr size_t kVtSetEnabled = 1368; // 0x558
+
+bool g_loaded = false;
+bool g_fakeOnline = false;
+char g_username[32] = {0};
+char g_banner[128] = {0};
+
+void *g_mainMenuScene = nullptr;
+void *g_loggedOutSideDialog = nullptr;
+void *g_lastTopBar = nullptr;
+void *g_lastUserRoot = nullptr;
+void *g_lastLoggedOutRoot = nullptr;
+
+bool g_offlineRegisterFlow = false;
+bool g_skipNextSideDialogAnim = false;
+
+alignas(16) uint8_t g_fakeUser[0x200] = {0};
+alignas(16) uint8_t g_fakeAccount[0x40] = {0};
+bool g_fakeUserInited = false;
+
+Trampoline g_showNetworkMenu;
+Trampoline g_loggedOutNetworkInit;
+Trampoline g_loggedInNetworkInit;
+Trampoline g_loggedInNetworkLogout;
+Trampoline g_profileCardInit;
+Trampoline g_profileCardSetupUser;
+Trampoline g_profileCardOpenBannerSelect;
+Trampoline g_profileCardOnBannerSelected;
+Trampoline g_userCellInit;
+Trampoline g_userCellSetUser;
+Trampoline g_topBarUpdateUser;
+Trampoline g_topBarUpdateCurrencies;
+Trampoline g_registerSubmitOffline;
+Trampoline g_registerEnterNameBack;
+Trampoline g_sideDialogOpen;
+Trampoline g_mainMenuInit;
+Trampoline g_resultSceneInit;
+Trampoline g_topBarHasPresets;
+Trampoline g_topBarOpenPresetsDrawer;
+Trampoline g_topBarOnPresetSlotClick;
+Trampoline g_topBarSelectPresetChar;
+Trampoline g_onlineManagerLogout;
+Trampoline g_accountMgmtDelete;
+Trampoline g_aboutDownloads;
+Trampoline g_topBarMemoriesClick;
+Trampoline g_songSelectInit;
+Trampoline g_songSelectDisableMpBtn;
+Trampoline g_songSelectSceneSetup;
+bool g_inFakeLogout = false;
+
+__attribute__((used)) static uintptr_t g_aboutDownloads_cave __asm__("g_aboutDownloads_cave") = 0;
+
+__attribute__((used)) extern "C" int fakeOnlineIsOnlineHelper(void) __asm__("fakeOnlineIsOnlineHelper");
+__attribute__((used)) extern "C" int fakeOnlineIsOnlineHelper(void)
+{
+    return fakeOnlineIsOnlineMode() ? 1 : 0;
+}
+
+__attribute__((naked)) static void onAboutContentsDownloadsEnable(void)
+{
+    asm volatile(
+        "stp x0, x30, [sp, #-0x10]!\n"
+        "bl  fakeOnlineIsOnlineHelper\n"
+        "mov w9, w0\n"
+        "ldp x0, x30, [sp], #0x10\n"
+        "orr w0, w0, w9\n"
+        "adrp x16, g_aboutDownloads_cave\n"
+        "ldr  x16, [x16, :lo12:g_aboutDownloads_cave]\n"
+        "br   x16\n");
+}
+
+int g_presets[3] = {-1, -1, -1};
+bool g_presetsLoaded = false;
+
+static void loadPresets()
+{
+    if (g_presetsLoaded)
+        return;
+    char buf[64] = {0};
+    gameGetString(PREF_KEY_OFFLINE_PRESETS, "-1,-1,-1", buf, sizeof(buf));
+    int p0 = -1, p1 = -1, p2 = -1;
+    if (sscanf(buf, "%d,%d,%d", &p0, &p1, &p2) == 3)
+    {
+        g_presets[0] = p0;
+        g_presets[1] = p1;
+        g_presets[2] = p2;
+    }
+    g_presetsLoaded = true;
+}
+
+static void savePresets()
+{
+    char buf[64];
+    snprintf(buf, sizeof(buf), "%d,%d,%d", g_presets[0], g_presets[1], g_presets[2]);
+    gameSetString(PREF_KEY_OFFLINE_PRESETS, buf);
+}
+
+// 兼容 libc++ std::__ndk1::function<void(Ref*, Widget::TouchEventType)>（0x30 字节 SBO）
+struct ClickFuncImpl
+{
+    void *const *vtable;
+    int tag;
+    void (*fn)(int, void *);
+    uint64_t pad;
+};
+
+struct ClickFunction
+{
+    ClickFuncImpl impl;
+    void *bound;
+};
+
+static void *profileOpNew(size_t size)
+{
+    static void *(*fn)(size_t) = nullptr;
+    static bool resolved = false;
+    if (!resolved)
+    {
+        resolved = true;
+        fn = reinterpret_cast<void *(*)(size_t)>(dlsym(RTLD_DEFAULT, "_Znwm"));
+    }
+    return fn ? fn(size) : nullptr;
+}
+
+static void clickNoop(void *) {}
+static void clickDestroyDealloc(void *self) { gameOperatorDelete(self); }
+static void clickCloneInto(const void *src, void *dst) { memcpy(dst, src, sizeof(ClickFuncImpl)); }
+
+static void *clickCloneAlloc(const void *src)
+{
+    void *dst = profileOpNew(sizeof(ClickFuncImpl));
+    if (dst)
+        memcpy(dst, src, sizeof(ClickFuncImpl));
+    return dst;
+}
+
+// Widget::addTouchEventListener 传入 (this, Ref*&&, Widget::TouchEventType&&)
+static void clickInvoke(void *self, void *senderRef, const int *touchType)
+{
+    if (!touchType || *touchType != 2) // Widget::TouchEventType::ENDED == 2
+        return;
+    auto *f = static_cast<ClickFuncImpl *>(self);
+    void *sender = senderRef ? *reinterpret_cast<void **>(senderRef) : nullptr;
+    if (f->fn)
+        f->fn(f->tag, sender);
+}
+
+static void *const kClickVtable[12] = {
+    reinterpret_cast<void *>(&clickNoop),
+    reinterpret_cast<void *>(&clickNoop),
+    reinterpret_cast<void *>(&clickCloneAlloc),
+    reinterpret_cast<void *>(&clickCloneInto),
+    reinterpret_cast<void *>(&clickNoop),
+    reinterpret_cast<void *>(&clickDestroyDealloc),
+    reinterpret_cast<void *>(&clickInvoke),
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+};
+
+static void bindClick(void *widget, int tag, void (*fn)(int, void *))
+{
+    if (!widget)
+        return;
+    ClickFunction cb{};
+    cb.impl.vtable = kClickVtable;
+    cb.impl.tag = tag;
+    cb.impl.fn = fn;
+    cb.bound = &cb.impl;
+
+    reinterpret_cast<void (*)(void *, ClickFunction *)>(
+        g_base + OFF_Widget_addClickEventListener)(widget, &cb);
+}
+
+static void loadPrefs()
+{
+    if (g_loaded)
+        return;
+    g_loaded = true;
+    g_fakeOnline = gameGetBool(PREF_KEY_FAKE_ONLINE, 0) != 0;
+    gameGetString(PREF_KEY_OFFLINE_USERNAME, "", g_username, sizeof(g_username));
+    gameGetString(PREF_KEY_OFFLINE_BANNER, "", g_banner, sizeof(g_banner));
+    if (g_fakeOnline && g_username[0] == 0)
+    {
+        g_fakeOnline = false;
+        gameSetBool(PREF_KEY_FAKE_ONLINE, 0);
+    }
+    skillSyncChar101Username(g_fakeOnline ? g_username : "");
+}
+
+static bool isFakeOnline()
+{
+    loadPrefs();
+    return g_fakeOnline && g_username[0] != 0;
+}
+
+static void setNodeVisible(void *node, int vis)
+{
+    if (node)
+        gameVcall<void (*)(void *, int)>(node, OFF_VT_SET_VISIBLE, vis);
+}
+
+static void setNodeEnabled(void *node, int en)
+{
+    if (node)
+        gameVcall<void (*)(void *, int)>(node, kVtSetEnabled, en);
+}
+
+static void setLabel(void *node, const char *text)
+{
+    if (!node)
+        return;
+    withGameStr(text, [&](void *str)
+                {
+        reinterpret_cast<void (*)(void *, void *)>(g_base + OFF_LabelSetString)(node, str);
+        return true; });
+}
+
+static void updateMainMenuModeButtons(void *scene);
+
+static void refreshFakeOnlineUi()
+{
+    if (g_lastUserRoot)
+        fakeOnlineApplyToUserCell(nullptr, g_lastUserRoot);
+    if (g_lastTopBar)
+        reinterpret_cast<void (*)(void *)>(g_base + OFF_TopBar_updateUser)(g_lastTopBar);
+    if (g_mainMenuScene)
+        updateMainMenuModeButtons(g_mainMenuScene);
+}
+
+static void updateMainMenuModeButtons(void *scene)
+{
+    if (!scene)
+        return;
+    void *menuRoot = *reinterpret_cast<void *const *>(static_cast<const char *>(scene) + 0x328);
+    if (!menuRoot)
+        return;
+
+    const bool online = isFakeOnline();
+    if (void *worldBtn = childByName(menuRoot, "worldButton"))
+    {
+        setNodeEnabled(worldBtn, 1);
+        ScopedGameStr normal(online ? "layouts/1080/mainmenu/world.png"
+                                    : "layouts/1080/mainmenu/world_offline.png");
+        ScopedGameStr pressed(online ? "layouts/1080/mainmenu/world_pressed.png"
+                                     : "layouts/1080/mainmenu/world_offline_pressed.png");
+        ScopedGameStr disabled("layouts/1080/mainmenu/world_offline.png");
+        reinterpret_cast<void (*)(void *, void *, void *, void *, int)>(
+            g_base + OFF_Button_loadTextures)(
+            worldBtn, normal.get(), pressed.get(), disabled.get(), 0);
+        if (void *worldText = childByName(worldBtn, "world_text"))
+        {
+            ScopedGameStr tex(online ? "layouts/1080/mainmenu/world_text.png"
+                                     : "layouts/1080/mainmenu/world_text_offline.png");
+            reinterpret_cast<void (*)(void *, void *, int)>(
+                g_base + OFF_ImageView_loadTexture)(worldText, tex.get(), 0);
+        }
+    }
+
+    if (void *courseBtn = childByName(menuRoot, "course_button"))
+    {
+        setNodeEnabled(courseBtn, 1);
+        ScopedGameStr normal(online ? "layouts/1080/mainmenu/main_course.png"
+                                    : "layouts/1080/mainmenu/main_course_disabled.png");
+        ScopedGameStr pressed(online ? "layouts/1080/mainmenu/main_course_pressed.png"
+                                     : "layouts/1080/mainmenu/main_course_disabled_pressed.png");
+        ScopedGameStr disabled("layouts/1080/mainmenu/main_course_disabled.png");
+        reinterpret_cast<void (*)(void *, void *, void *, void *, int)>(
+            g_base + OFF_Button_loadTextures)(
+            courseBtn, normal.get(), pressed.get(), disabled.get(), 0);
+    }
+
+    if (void *staminaNode = childByName(menuRoot, "stamina_node"))
+    {
+        setNodeVisible(staminaNode, online ? 1 : 0);
+        if (online)
+        {
+            if (void *staminaCount = childByName(staminaNode, "staminaCount"))
+                setLabel(staminaCount, FAKE_STAMINA_STR);
+            if (void *staminaPip = childByName(staminaNode, "staminaPip"))
+                gameVcall<void (*)(void *, int)>(staminaPip, OFF_VT_SET_OPACITY, 0xFF);
+            if (void *staminaBg = childByName(staminaNode, "staminaBg"))
+                gameVcall<void (*)(void *, int)>(staminaBg, OFF_VT_SET_OPACITY, 0x7F);
+        }
+    }
+}
+
+// --- 跳转游戏原生 RegisterEnterName（仅输入用户名）---
+
+static void onOpenRegisterEnterName(int, void *)
+{
+    void *sideDialog = g_loggedOutSideDialog;
+    g_loggedOutSideDialog = nullptr;
+    if (sideDialog)
+    {
+        reinterpret_cast<void (*)(void *, int)>(g_base + OFF_SideDialogLayer_close)(
+            sideDialog, 0);
+    }
+    if (!g_mainMenuScene)
+        return;
+
+    g_offlineRegisterFlow = true;
+    ScopedGameStr s1(""), s2(""), s3("");
+    reinterpret_cast<void (*)(void *, void *, void *, void *, int)>(
+        g_base + OFF_MainMenuScene_showUserRegisterEnterName)(
+        g_mainMenuScene, s1.get(), s2.get(), s3.get(), 0);
+}
+
+static void onRegisterSubmitOffline(void *state)
+{
+    if (!g_offlineRegisterFlow || !state)
+    {
+        reinterpret_cast<void (*)(void *)>(g_registerSubmitOffline.cave)(state);
+        return;
+    }
+
+    g_offlineRegisterFlow = false;
+    const auto *gs = reinterpret_cast<const GameStr *>(
+        static_cast<const char *>(state) + 0x80);
+    const char *raw = gs ? gameStrText(gs) : "";
+    if (raw && raw[0] != 0)
+    {
+        snprintf(g_username, sizeof(g_username), "%s", raw);
+        g_fakeOnline = true;
+        g_loaded = true;
+        gameSetString(PREF_KEY_OFFLINE_USERNAME, g_username);
+        gameSetBool(PREF_KEY_FAKE_ONLINE, 1);
+        skillSyncChar101Username(g_username);
+        skillApplyActiveCharStats();
+        refreshFakeOnlineUi();
+    }
+
+    void *sideDialog = *reinterpret_cast<void *const *>(
+        static_cast<const char *>(state) + 0x20);
+    if (sideDialog)
+    {
+        reinterpret_cast<void (*)(void *, int)>(g_base + OFF_SideDialogLayer_close)(
+            sideDialog, 1);
+    }
+}
+
+static void onRegisterEnterNameBack(void *fnObj, void *senderRef, const int *touchType)
+{
+    if (g_offlineRegisterFlow && fnObj && touchType && *touchType == 2)
+    {
+        g_offlineRegisterFlow = false;
+        void *scene = *reinterpret_cast<void *const *>(static_cast<const char *>(fnObj) + 0x8);
+        void *sideDialog = *reinterpret_cast<void *const *>(static_cast<const char *>(fnObj) + 0x10);
+        if (sideDialog)
+        {
+            reinterpret_cast<void (*)(void *, int)>(g_base + OFF_SideDialogLayer_close)(
+                sideDialog, 0);
+        }
+        if (scene)
+        {
+            g_skipNextSideDialogAnim = true;
+            reinterpret_cast<void (*)(void *)>(g_base + OFF_MainMenuScene_showNetworkMenu)(scene);
+        }
+        return;
+    }
+    reinterpret_cast<void (*)(void *, void *, const int *)>(
+        g_registerEnterNameBack.cave)(fnObj, senderRef, touchType);
+}
+
+static void onSideDialogOpen(void *sideDialog, int animate)
+{
+    if (g_skipNextSideDialogAnim)
+    {
+        g_skipNextSideDialogAnim = false;
+        animate = 0;
+    }
+    reinterpret_cast<void (*)(void *, int)>(g_sideDialogOpen.cave)(sideDialog, animate);
+}
+
+static void **onlineSubSlot(size_t offset)
+{
+    auto *got = *reinterpret_cast<void ***>(g_base + 0x1C20CB0);
+    if (!got || !*got)
+        return nullptr;
+    auto *sub = *reinterpret_cast<void **>(static_cast<char *>(*got) + 0x80);
+    if (!sub)
+        return nullptr;
+    return reinterpret_cast<void **>(static_cast<char *>(sub) + offset);
+}
+
+static void **onlineUserSlot()
+{
+    return onlineSubSlot(0xD0);
+}
+
+static void fakeUserNoop(void *) {}
+static void *const kFakeUserVtable[8] = {
+    reinterpret_cast<void *>(&fakeUserNoop),
+    reinterpret_cast<void *>(&fakeUserNoop),
+    reinterpret_cast<void *>(&fakeUserNoop),
+    reinterpret_cast<void *>(&fakeUserNoop),
+    reinterpret_cast<void *>(&fakeUserNoop),
+    reinterpret_cast<void *>(&fakeUserNoop),
+    reinterpret_cast<void *>(&fakeUserNoop),
+    reinterpret_cast<void *>(&fakeUserNoop),
+};
+
+static GameStr g_allBannerStrs[g_all_banner_count];
+static bool g_allBannerStrsInited = false;
+
+static void prepareFakeOnlineUser()
+{
+    auto *codeStr = reinterpret_cast<GameStr *>(g_fakeUser + 0x10);
+    auto *nameStr = reinterpret_cast<GameStr *>(g_fakeUser + 0x28);
+    auto *strC0 = reinterpret_cast<GameStr *>(g_fakeUser + 0xC0);
+    auto *strD8 = reinterpret_cast<GameStr *>(g_fakeUser + 0xD8);
+    if (!g_allBannerStrsInited)
+    {
+        for (int i = 0; i < g_all_banner_count; ++i)
+        {
+            gameStrInit(&g_allBannerStrs[i], g_all_banner_names[i]);
+        }
+        g_allBannerStrsInited = true;
+    }
+    if (!g_fakeUserInited)
+    {
+        memset(g_fakeUser, 0, sizeof(g_fakeUser));
+        *reinterpret_cast<void *const **>(g_fakeUser) = kFakeUserVtable;
+        *reinterpret_cast<uint32_t *>(g_fakeUser + 0x08) = FAKE_USER_ID;
+        gameStrInit(codeStr, FAKE_USER_CODE);
+        gameStrInit(nameStr, g_username);
+        *reinterpret_cast<GameStr **>(g_fakeUser + 0x60) = g_allBannerStrs;
+        *reinterpret_cast<GameStr **>(g_fakeUser + 0x68) = g_allBannerStrs + g_all_banner_count;
+        *reinterpret_cast<GameStr **>(g_fakeUser + 0x70) = g_allBannerStrs + g_all_banner_count;
+        gameStrInit(strC0, g_banner);
+        gameStrInit(strD8, "");
+        loadPresets();
+        *reinterpret_cast<int **>(g_fakeUser + 0xF0) = g_presets;
+        *reinterpret_cast<int **>(g_fakeUser + 0xF8) = g_presets + 3;
+        *reinterpret_cast<int **>(g_fakeUser + 0x100) = g_presets + 3;
+        g_fakeUser[0x109] = 1;
+        g_fakeUserInited = true;
+    }
+    else
+    {
+        *reinterpret_cast<uint32_t *>(g_fakeUser + 0x08) = FAKE_USER_ID;
+        g_fakeUser[0x109] = 1;
+        loadPresets();
+        *reinterpret_cast<int **>(g_fakeUser + 0xF0) = g_presets;
+        *reinterpret_cast<int **>(g_fakeUser + 0xF8) = g_presets + 3;
+        *reinterpret_cast<int **>(g_fakeUser + 0x100) = g_presets + 3;
+        gameStrFree(nameStr);
+        gameStrInit(nameStr, g_username);
+        gameStrFree(strC0);
+        gameStrInit(strC0, g_banner);
+    }
+    *reinterpret_cast<int *>(g_fakeUser + 0x44) = potentialGetX1000();
+}
+
+static void syncFakeUserCharacter(void *srcUser)
+{
+    prepareFakeOnlineUser();
+    if (srcUser && srcUser != g_fakeUser)
+    {
+        *reinterpret_cast<int *>(g_fakeUser + 0x40) =
+            *reinterpret_cast<const int *>(static_cast<const char *>(srcUser) + 0x40);
+        g_fakeUser[0xB8] = static_cast<const uint8_t *>(srcUser)[0xB8];
+        g_fakeUser[0xB9] = static_cast<const uint8_t *>(srcUser)[0xB9];
+        return;
+    }
+
+    auto getCm = reinterpret_cast<void *(*)()>(g_base + 0x15B9224);
+    if (void *cm = getCm ? getCm() : nullptr)
+    {
+        void *curChar = *reinterpret_cast<void *const *>(static_cast<const char *>(cm) + 0x58);
+        if (!curChar)
+            curChar = *reinterpret_cast<void *const *>(static_cast<const char *>(cm) + 0x68);
+        if (curChar)
+        {
+            *reinterpret_cast<int *>(g_fakeUser + 0x40) =
+                *reinterpret_cast<const int *>(static_cast<const char *>(curChar) + 0xC);
+        }
+    }
+}
+
+static void *onLoggedInNetworkInit(void *self, void *a1, void *a2, void *a3, void *a4, void *a5, void *a6, void *a7)
+{
+    loadPrefs();
+    void **userSlot = onlineUserSlot();
+    void *origUser = userSlot ? *userSlot : nullptr;
+    bool swapped = false;
+    if (userSlot && isFakeOnline())
+    {
+        prepareFakeOnlineUser();
+        *userSlot = g_fakeUser;
+        swapped = true;
+    }
+
+    typedef void *(*PFN_Init)(void *, void *, void *, void *, void *, void *, void *, void *);
+    void *ret = reinterpret_cast<PFN_Init>(g_loggedInNetworkInit.cave)(
+        self, a1, a2, a3, a4, a5, a6, a7);
+
+    if (swapped)
+        *userSlot = origUser;
+
+    if (ret && self)
+    {
+        void *root = *reinterpret_cast<void **>(static_cast<char *>(self) + 0x2a8);
+        if (root && isFakeOnline())
+        {
+            if (void *nameNode = childByName(root, "username"))
+            {
+                setLabel(nameNode, g_username);
+                setNodeVisible(nameNode, 1);
+            }
+        }
+    }
+    return ret;
+}
+
+static void onLoggedInNetworkLogout(void *fnObj, void *senderRef, const int *touchType)
+{
+    loadPrefs();
+    bool isClick = (touchType && *touchType == 2);
+    void **userSlot = onlineUserSlot();
+    void **acctSlot = onlineSubSlot(0xC8);
+    void *origUser = userSlot ? *userSlot : nullptr;
+    void *origAcct = acctSlot ? *acctSlot : nullptr;
+    bool swappedUser = false;
+    bool swappedAcct = false;
+    bool patchedEmail = false;
+    GameStr savedEmail{};
+    GameStr *emailSlot = nullptr;
+
+    if (isClick && isFakeOnline())
+    {
+        if (userSlot)
+        {
+            syncFakeUserCharacter(origUser);
+            *userSlot = g_fakeUser;
+            swappedUser = true;
+        }
+        if (acctSlot && *acctSlot == nullptr)
+        {
+            *acctSlot = g_fakeAccount;
+            swappedAcct = true;
+        }
+        auto *got = *reinterpret_cast<void ***>(g_base + 0x1C20CB0);
+        void *acctMgr = (got && *got) ? *reinterpret_cast<void **>(static_cast<char *>(*got) + 0x70) : nullptr;
+        if (acctMgr)
+        {
+            emailSlot = reinterpret_cast<GameStr *>(static_cast<char *>(acctMgr) + 0x78);
+            const char *curEmail = gameStrText(emailSlot);
+            if (!curEmail || curEmail[0] == 0)
+            {
+                savedEmail = *emailSlot;
+                gameStrInit(emailSlot, FAKE_OFFLINE_EMAIL);
+                patchedEmail = true;
+            }
+        }
+        g_fakeOnline = false;
+        g_loaded = true;
+        gameSetBool(PREF_KEY_FAKE_ONLINE, 0);
+        skillSyncChar101Username("");
+        skillApplyActiveCharStats();
+        g_inFakeLogout = true;
+    }
+
+    reinterpret_cast<void (*)(void *, void *, const int *)>(
+        g_loggedInNetworkLogout.cave)(fnObj, senderRef, touchType);
+    g_inFakeLogout = false;
+
+    if (patchedEmail && emailSlot)
+    {
+        gameStrFree(emailSlot);
+        *emailSlot = savedEmail;
+    }
+    if (swappedAcct)
+        *acctSlot = origAcct;
+    if (swappedUser)
+        *userSlot = origUser;
+
+    if (isClick && g_lastTopBar)
+        reinterpret_cast<void (*)(void *)>(g_base + OFF_TopBar_updateUser)(g_lastTopBar);
+    if (isClick && g_mainMenuScene)
+        updateMainMenuModeButtons(g_mainMenuScene);
+}
+
+static void onAccountMgmtDelete(void *fnObj, void *senderRef, const int *touchType)
+{
+    if (!fnObj)
+        return;
+    bool isClick = (touchType && *touchType == 2);
+    void *net = *reinterpret_cast<void **>(static_cast<char *>(fnObj) + 0x08);
+    void *dlg = *reinterpret_cast<void **>(static_cast<char *>(fnObj) + 0x10);
+    void *logoutFnObj[5] = {nullptr, net, senderRef, senderRef, dlg};
+    onLoggedInNetworkLogout(logoutFnObj, senderRef, touchType);
+    if (isClick)
+    {
+        g_username[0] = 0;
+        g_banner[0] = 0;
+        g_presets[0] = -1;
+        g_presets[1] = -1;
+        g_presets[2] = -1;
+        g_presetsLoaded = true;
+        g_fakeOnline = false;
+        g_loaded = true;
+        gameSetBool(PREF_KEY_FAKE_ONLINE, 0);
+        gameSetString(PREF_KEY_OFFLINE_USERNAME, "");
+        gameSetString(PREF_KEY_OFFLINE_BANNER, "");
+        gameSetString(PREF_KEY_OFFLINE_PRESETS, "");
+        skillSyncChar101Username("");
+    }
+}
+
+static bool onProfileCardInit(void *self, void *user, int isSelf, void *cb)
+{
+    loadPrefs();
+    void **userSlot = onlineUserSlot();
+    void **acctSlot = onlineSubSlot(0xC8);
+    void *origUser = userSlot ? *userSlot : nullptr;
+    void *origAcct = acctSlot ? *acctSlot : nullptr;
+    bool swappedUser = false;
+    bool swappedAcct = false;
+    if (isSelf && isFakeOnline())
+    {
+        if (userSlot)
+        {
+            syncFakeUserCharacter(user ? user : origUser);
+            *userSlot = g_fakeUser;
+            swappedUser = true;
+        }
+        if (acctSlot && *acctSlot == nullptr)
+        {
+            memset(g_fakeAccount, 0, sizeof(g_fakeAccount));
+            *acctSlot = g_fakeAccount;
+            swappedAcct = true;
+        }
+    }
+
+    typedef bool (*PFN_Init)(void *, void *, int, void *);
+    bool ok = reinterpret_cast<PFN_Init>(g_profileCardInit.cave)(self, user, isSelf, cb);
+
+    if (swappedUser)
+        *userSlot = origUser;
+    if (swappedAcct)
+        *acctSlot = origAcct;
+
+    if (ok && self)
+    {
+        void *root = *reinterpret_cast<void **>(static_cast<char *>(self) + 0x308);
+        if (root)
+        {
+            if (isFakeOnline())
+            {
+                if (void *nameNode = childByName(root, "username"))
+                {
+                    setLabel(nameNode, g_username);
+                    setNodeVisible(nameNode, 1);
+                }
+            }
+        }
+    }
+    return ok;
+}
+
+static void onProfileCardSetupUser(void *self, void *user)
+{
+    loadPrefs();
+    void **userSlot = onlineUserSlot();
+    void *origUser = userSlot ? *userSlot : nullptr;
+    bool swappedUser = false;
+    if (isFakeOnline())
+    {
+        syncFakeUserCharacter(user ? user : origUser);
+        user = g_fakeUser;
+        if (userSlot)
+        {
+            *userSlot = g_fakeUser;
+            swappedUser = true;
+        }
+    }
+    if (!user)
+        return;
+    reinterpret_cast<void (*)(void *, void *)>(g_profileCardSetupUser.cave)(self, user);
+    if (swappedUser)
+        *userSlot = origUser;
+}
+
+static void onProfileCardOpenBannerSelect(void *fnObj, void *senderRef, const int *touchType)
+{
+    loadPrefs();
+    void **userSlot = onlineUserSlot();
+    void *origUser = userSlot ? *userSlot : nullptr;
+    bool swapped = false;
+    if (userSlot && isFakeOnline())
+    {
+        prepareFakeOnlineUser();
+        *userSlot = g_fakeUser;
+        swapped = true;
+    }
+    reinterpret_cast<void (*)(void *, void *, const int *)>(
+        g_profileCardOpenBannerSelect.cave)(fnObj, senderRef, touchType);
+    if (swapped)
+        *userSlot = origUser;
+}
+
+static void onProfileCardBannerSelected(void *self, const GameStr *bannerId)
+{
+    loadPrefs();
+    void **userSlot = onlineUserSlot();
+    void *origUser = userSlot ? *userSlot : nullptr;
+    if (isFakeOnline() && self)
+    {
+        const char *id = bannerId ? gameStrText(bannerId) : "";
+        snprintf(g_banner, sizeof(g_banner), "%s", id ? id : "");
+        g_loaded = true;
+        gameSetString(PREF_KEY_OFFLINE_BANNER, g_banner);
+
+        prepareFakeOnlineUser();
+        auto *origBanner = reinterpret_cast<GameStr *>(static_cast<char *>(self) + 0x378);
+        gameStrFree(origBanner);
+        gameStrInit(origBanner, g_banner);
+        auto *cardBanner = reinterpret_cast<GameStr *>(static_cast<char *>(self) + 0x3C8);
+        gameStrFree(cardBanner);
+        gameStrInit(cardBanner, g_banner);
+
+        bool swapped = false;
+        if (userSlot)
+        {
+            *userSlot = g_fakeUser;
+            swapped = true;
+        }
+        reinterpret_cast<void (*)(void *)>(g_base + OFF_ProfileCardLayer_updateBanner)(self);
+        if (swapped)
+            *userSlot = origUser;
+
+        refreshFakeOnlineUi();
+        return;
+    }
+
+    bool swapped = false;
+    if (userSlot && origUser == nullptr)
+    {
+        prepareFakeOnlineUser();
+        *userSlot = g_fakeUser;
+        swapped = true;
+    }
+    reinterpret_cast<void (*)(void *, const GameStr *)>(
+        g_profileCardOnBannerSelected.cave)(self, bannerId);
+    if (swapped)
+        *userSlot = origUser;
+}
+
+static bool onUserCellInit(void *self, void *user, int kind, void *a3, void *a4, void *a5, void *a6, void *a7, uint64_t s0, uint64_t s1)
+{
+    loadPrefs();
+    const bool isTopBarCell = (kind == 2 || kind == 3);
+    if (isFakeOnline() && isTopBarCell)
+    {
+        if (kind == 3)
+            kind = 2; // 走在线分支以应用位置、颜色与描边
+        syncFakeUserCharacter(user);
+        user = g_fakeUser;
+    }
+    typedef bool (*PFN_Init)(void *, void *, int, void *, void *, void *, void *, void *, uint64_t, uint64_t);
+    bool ok = reinterpret_cast<PFN_Init>(g_userCellInit.cave)(
+        self, user, kind, a3, a4, a5, a6, a7, s0, s1);
+    if (ok && self && isTopBarCell && isFakeOnline())
+    {
+        void *root = *reinterpret_cast<void **>(static_cast<char *>(self) + 0x4A8);
+        if (root)
+            fakeOnlineApplyToUserCell(self, root);
+    }
+    return ok;
+}
+
+static void onUserCellSetUser(void *self, void *user, int a2, int a3, int a4)
+{
+    loadPrefs();
+    bool isTopBarCell = false;
+    if (isFakeOnline() && self)
+    {
+        int kind = *reinterpret_cast<int *>(static_cast<char *>(self) + 0x4A0);
+        isTopBarCell = (kind == 2 || kind == 3);
+        if (isTopBarCell)
+        {
+            if (kind == 3)
+                *reinterpret_cast<int *>(static_cast<char *>(self) + 0x4A0) = 2;
+            syncFakeUserCharacter(user);
+            user = g_fakeUser;
+        }
+    }
+    reinterpret_cast<void (*)(void *, void *, int, int, int)>(g_userCellSetUser.cave)(
+        self, user, a2, a3, a4);
+    if (self && isTopBarCell && isFakeOnline())
+    {
+        void *root = *reinterpret_cast<void **>(static_cast<char *>(self) + 0x4A8);
+        if (root)
+            fakeOnlineApplyToUserCell(self, root);
+    }
+}
+
+static void onTopBarUpdateUser(void *topBar)
+{
+    g_lastTopBar = topBar;
+    reinterpret_cast<void (*)(void *)>(g_topBarUpdateUser.cave)(topBar);
+    loadPrefs();
+    if (topBar)
+    {
+        void *root = *reinterpret_cast<void **>(static_cast<char *>(topBar) + 0x2B8);
+        if (root)
+        {
+            if (isFakeOnline())
+            {
+                setNodeVisible(childByName(root, "statusBg"), 0);
+                setNodeVisible(childByName(root, "statusLabel"), 0);
+                if (void *memLabel = childByName(root, "memoriesCountLabel"))
+                    setLabel(memLabel, FAKE_MEMORIES_COUNT);
+            }
+            else
+            {
+                if (void *memLabel = childByName(root, "memoriesCountLabel"))
+                    setLabel(memLabel, "-");
+            }
+        }
+    }
+}
+
+static void onTopBarUpdateCurrencies(void *topBar)
+{
+    g_lastTopBar = topBar;
+    reinterpret_cast<void (*)(void *)>(g_topBarUpdateCurrencies.cave)(topBar);
+    loadPrefs();
+    if (topBar)
+    {
+        void *root = *reinterpret_cast<void **>(static_cast<char *>(topBar) + 0x2B8);
+        if (root)
+        {
+            if (void *memLabel = childByName(root, "memoriesCountLabel"))
+                setLabel(memLabel, isFakeOnline() ? "0" : "-");
+        }
+    }
+}
+
+static void onMainMenuInit(void *self)
+{
+    g_mainMenuScene = self;
+    loadPrefs();
+    reinterpret_cast<void (*)(void *)>(g_mainMenuInit.cave)(self);
+    updateMainMenuModeButtons(self);
+}
+
+static void onMainMenuShowNetworkMenu(void *self)
+{
+    g_mainMenuScene = self;
+    loadPrefs();
+    if (self && isFakeOnline())
+    {
+        reinterpret_cast<void (*)(void *, void *, void *)>(
+            g_base + OFF_MainMenuScene_showLoggedInNetworkMenu)(
+            self,
+            static_cast<char *>(self) + 0x2f0,
+            static_cast<char *>(self) + 0x3e0);
+        return;
+    }
+
+    reinterpret_cast<void (*)(void *)>(g_showNetworkMenu.cave)(self);
+}
+
+static void dialogCloseInvoke(void *, void **dlgRef)
+{
+    if (dlgRef && *dlgRef)
+        reinterpret_cast<void (*)(void *)>(g_base + OFF_DialogLayer_close)(*dlgRef);
+}
+
+static void *const kDialogCloseVtable[12] = {
+    reinterpret_cast<void *>(&clickNoop),
+    reinterpret_cast<void *>(&clickNoop),
+    reinterpret_cast<void *>(&clickCloneAlloc),
+    reinterpret_cast<void *>(&clickCloneInto),
+    reinterpret_cast<void *>(&clickNoop),
+    reinterpret_cast<void *>(&clickDestroyDealloc),
+    reinterpret_cast<void *>(&dialogCloseInvoke),
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+};
+
+static void onTopBarMemoriesClick(void *fnObj, void *senderRef, const int *touchType)
+{
+    if (isFakeOnline() && fnObj && touchType && *touchType == 2)
+    {
+        if (reinterpret_cast<int (*)()>(g_base + OFF_IsAnyDialogOpen)())
+            return;
+
+        auto *got = *reinterpret_cast<void ***>(g_base + 0x1C20CB0);
+        if (got && *got)
+        {
+            void *audioMgr = *reinterpret_cast<void **>(static_cast<char *>(*got) + 0x10);
+            if (audioMgr)
+            {
+                reinterpret_cast<void (*)(void *, int, int, int, int)>(
+                    g_base + OFF_Audio_playEffect)(audioMgr, 0xD, 1, 0, 0);
+            }
+        }
+
+        void *topBar = *reinterpret_cast<void *const *>(static_cast<const char *>(fnObj) + 0x08);
+        if (topBar)
+        {
+            void *delegate = *reinterpret_cast<void *const *>(static_cast<const char *>(topBar) + 0x2C0);
+            if (delegate)
+                gameVcall<void (*)(void *)>(delegate, 0x10);
+        }
+
+        LocalizedGameStr title = gameLocalize("Memories");
+        LocalizedGameStr msg = gameLocalize("Memories are obtainable through the Arcaea website.");
+        LocalizedGameStr ok = gameLocalize("OK");
+        ScopedGameStr cancel("");
+        ClickFunction emptyFn1{};
+        emptyFn1.impl.vtable = kDialogCloseVtable;
+        emptyFn1.impl.tag = 0;
+        emptyFn1.impl.fn = nullptr;
+        emptyFn1.bound = &emptyFn1.impl;
+        ClickFunction emptyFn2 = emptyFn1;
+
+        void *dlg = reinterpret_cast<void *(*)(void *, void *, void *, void *, void *, void *)>(
+            g_base + OFF_DialogLayer_create)(
+            &title.gs, &msg.gs, &ok.gs, cancel.get(), &emptyFn1, &emptyFn2);
+        if (dlg)
+        {
+            *reinterpret_cast<uint8_t *>(static_cast<char *>(dlg) + 0x340) = 1;
+            void *director = reinterpret_cast<void *(*)()>(g_base + OFF_Director_getInstance)();
+            void *runningScene = director ? *reinterpret_cast<void **>(static_cast<char *>(director) + 0x140) : nullptr;
+            if (runningScene)
+            {
+                gameVcall<void (*)(void *, void *, int)>(runningScene, 0x1F0, dlg, 0x7FFFFFFF);
+                gameVcall<void (*)(void *)>(dlg, 0x628);
+            }
+        }
+        return;
+    }
+
+    reinterpret_cast<void (*)(void *, void *, const int *)>(
+        g_topBarMemoriesClick.cave)(fnObj, senderRef, touchType);
+}
+
+static void showSongSelectMpButton(void *self, bool setOpacity)
+{
+    if (!self || !isFakeOnline())
+        return;
+    *reinterpret_cast<uint8_t *>(static_cast<char *>(self) + 0x579) = 1;
+    void *mpBox = *reinterpret_cast<void *const *>(static_cast<const char *>(self) + 0x4a8);
+    void *mpBtn = *reinterpret_cast<void *const *>(static_cast<const char *>(self) + 0x498);
+    if (mpBox)
+    {
+        setNodeVisible(mpBox, 1);
+        if (setOpacity)
+            gameVcall<void (*)(void *, int)>(mpBox, OFF_VT_SET_OPACITY, 0xFF);
+    }
+    if (mpBtn)
+    {
+        setNodeVisible(mpBtn, 1);
+        setNodeEnabled(mpBtn, 1);
+        if (setOpacity)
+            gameVcall<void (*)(void *, int)>(mpBtn, OFF_VT_SET_OPACITY, 0xFF);
+    }
+}
+
+static void onSongSelectInit(void *self)
+{
+    reinterpret_cast<void (*)(void *)>(g_songSelectInit.cave)(self);
+    showSongSelectMpButton(self, true);
+}
+
+static void onSongSelectSceneSetupHook(void *self)
+{
+    uintptr_t lr;
+    asm volatile("mov %0, x30" : "=r"(lr));
+    reinterpret_cast<void (*)(void *)>(g_songSelectSceneSetup.cave)(self);
+    if ((lr - g_base) == OFF_SongSelect_setupCaller && self && isFakeOnline())
+        reinterpret_cast<void (*)(void *)>(g_base + OFF_SongSelect_init)(self);
+}
+
+static void onSongSelectDisableMpBtn(void *self, int a1, int a2)
+{
+    reinterpret_cast<void (*)(void *, int, int)>(g_songSelectDisableMpBtn.cave)(self, a1, a2);
+    showSongSelectMpButton(self, false);
+}
+} // namespace
+
+void fakeOnlineApplyToUserCell(void *self, void *root)
+{
+    if (!root)
+        return;
+    if (self)
+    {
+        int kind = *reinterpret_cast<int *>(static_cast<char *>(self) + 0x4A0);
+        if (kind != 2 && kind != 3)
+            return;
+    }
+
+    loadPrefs();
+    g_lastUserRoot = root;
+
+    if (isFakeOnline())
+    {
+        if (void *nameNode = childByName(root, "username"))
+        {
+            setLabel(nameNode, g_username);
+            setNodeVisible(nameNode, 1);
+        }
+    }
+}
+
+static void onFakeLoginClick(int, void *)
+{
+    loadPrefs();
+    if (g_username[0] == 0)
+    {
+        onOpenRegisterEnterName(0, nullptr);
+        return;
+    }
+
+    g_fakeOnline = true;
+    gameSetBool(PREF_KEY_FAKE_ONLINE, 1);
+    skillSyncChar101Username(g_username);
+    skillApplyActiveCharStats();
+
+    void *sideDialog = g_loggedOutSideDialog;
+    g_loggedOutSideDialog = nullptr;
+    if (sideDialog)
+    {
+        reinterpret_cast<void (*)(void *, int)>(g_base + OFF_SideDialogLayer_close)(
+            sideDialog, 1);
+    }
+
+    refreshFakeOnlineUi();
+}
+
+void fakeOnlineSetupLoggedOutNetwork(void *root)
+{
+    if (!root)
+        return;
+
+    loadPrefs();
+
+    if (void *loginBtn = childByName(root, "login_button"))
+    {
+        setNodeVisible(loginBtn, 1);
+        setNodeEnabled(loginBtn, 1);
+        bindClick(loginBtn, 0, &onFakeLoginClick);
+    }
+
+    if (void *regBtn = childByName(root, "register_button"))
+    {
+        setNodeVisible(regBtn, 1);
+        setNodeEnabled(regBtn, 1);
+        bindClick(regBtn, 0, &onOpenRegisterEnterName);
+    }
+}
+
+void fakeOnlineOnLoggedOutNetworkLoaded(void *root)
+{
+    g_lastLoggedOutRoot = root;
+}
+
+static void syncClickDisable(void *self, void *, void *)
+{
+    auto *f = static_cast<ClickFuncImpl *>(self);
+    if (f && f->pad)
+        setNodeEnabled(reinterpret_cast<void *>(static_cast<uintptr_t>(f->pad)), 0);
+}
+
+void fakeOnlineOnTopBarInit(void *topBar, const void *title, int a2, int a3, int a4, void *delegate, int a6)
+{
+    loadPrefs();
+    if (!topBar || !isFakeOnline())
+        return;
+
+    if (a2 != 1 || a3 != 0 || a4 != 1 || delegate != nullptr || a6 != 0)
+        return;
+
+    LocalizedGameStr resultTitle = gameLocalize("Result");
+    const auto *titleGs = static_cast<const GameStr *>(title);
+    const char *t = titleGs ? gameStrText(titleGs) : "";
+    const char *rt = gameStrText(&resultTitle.gs);
+    if (!t || !rt || strcmp(t, rt) != 0)
+        return;
+
+    void *btn = nullptr;
+    if (void *topRoot = *reinterpret_cast<void *const *>(reinterpret_cast<uintptr_t>(topBar) + 0x2B8))
+    {
+        if (void *lbc = childByName(topRoot, "leftButtonContainer"))
+            btn = childByName(lbc, "leftButton");
+    }
+
+    LocalizedGameStr syncText = gameLocalize("Sync");
+    static void *const kNoopVt[12] = {
+        reinterpret_cast<void *>(&clickNoop),
+        reinterpret_cast<void *>(&clickNoop),
+        reinterpret_cast<void *>(&clickCloneAlloc),
+        reinterpret_cast<void *>(&clickCloneInto),
+        reinterpret_cast<void *>(&clickNoop),
+        reinterpret_cast<void *>(&clickDestroyDealloc),
+        reinterpret_cast<void *>(&syncClickDisable),
+        nullptr,
+        nullptr,
+        nullptr,
+        nullptr,
+        nullptr,
+    };
+    ClickFunction noopFn{};
+    noopFn.impl.vtable = kNoopVt;
+    noopFn.impl.tag = 0;
+    noopFn.impl.fn = nullptr;
+    noopFn.impl.pad = reinterpret_cast<uint64_t>(btn);
+    noopFn.bound = &noopFn.impl;
+
+    withGameStr("layouts/1080/topbar/top_button_settings.png", [&](void *bgStr) {
+        withGameStr("layouts/topbar/cloud_sync.png", [&](void *iconStr) {
+            reinterpret_cast<void (*)(void *, void *, void *, void *, const void *)>(
+                g_base + OFF_TopBar_addButton)(topBar, bgStr, iconStr, &syncText.gs, &noopFn);
+            return true;
+        });
+        return true;
+    });
+}
+
+bool fakeOnlineIsOnlineMode(void)
+{
+    return isFakeOnline();
+}
+
+static bool onResultSceneInit(void *self)
+{
+    if (isFakeOnline())
+        skillApplyActiveCharStats();
+    return reinterpret_cast<bool (*)(void *)>(g_resultSceneInit.cave)(self);
+}
+
+static void *onLoggedOutNetworkInit(void *self, void *a1, void *a2, void *a3, void *a4, void *a5, void *a6, void *a7)
+{
+    typedef void *(*PFN_Init)(void *, void *, void *, void *, void *, void *, void *, void *);
+    void *ret = reinterpret_cast<PFN_Init>(g_loggedOutNetworkInit.cave)(
+        self, a1, a2, a3, a4, a5, a6, a7);
+    g_loggedOutSideDialog = ret;
+    if (ret && g_lastLoggedOutRoot)
+        fakeOnlineSetupLoggedOutNetwork(g_lastLoggedOutRoot);
+    return ret;
+}
+
+void installFakeOnlineHook()
+{
+    g_showNetworkMenu = installTrampoline(
+        g_base + OFF_MainMenuScene_showNetworkMenu,
+        reinterpret_cast<void *>(&onMainMenuShowNetworkMenu));
+    g_loggedOutNetworkInit = installTrampoline(
+        g_base + OFF_LoggedOutNetwork_init,
+        reinterpret_cast<void *>(&onLoggedOutNetworkInit));
+    g_loggedInNetworkInit = installTrampoline(
+        g_base + OFF_LoggedInNetwork_init,
+        reinterpret_cast<void *>(&onLoggedInNetworkInit));
+    g_loggedInNetworkLogout = installTrampoline(
+        g_base + OFF_LoggedInNetwork_logout,
+        reinterpret_cast<void *>(&onLoggedInNetworkLogout));
+    g_profileCardInit = installTrampoline(
+        g_base + OFF_ProfileCardLayer_init,
+        reinterpret_cast<void *>(&onProfileCardInit));
+    g_profileCardSetupUser = installTrampoline(
+        g_base + OFF_ProfileCardLayer_setupUser,
+        reinterpret_cast<void *>(&onProfileCardSetupUser));
+    g_profileCardOpenBannerSelect = installTrampoline(
+        g_base + OFF_ProfileCardLayer_openBannerSelect,
+        reinterpret_cast<void *>(&onProfileCardOpenBannerSelect));
+    g_profileCardOnBannerSelected = installTrampoline(
+        g_base + OFF_ProfileCardLayer_onBannerSelected,
+        reinterpret_cast<void *>(&onProfileCardBannerSelected));
+    g_userCellInit = installTrampoline(
+        g_base + OFF_UserCell_init,
+        reinterpret_cast<void *>(&onUserCellInit));
+    g_userCellSetUser = installTrampoline(
+        g_base + OFF_UserCell_setUser,
+        reinterpret_cast<void *>(&onUserCellSetUser));
+    g_topBarUpdateUser = installTrampoline(
+        g_base + OFF_TopBar_updateUser,
+        reinterpret_cast<void *>(&onTopBarUpdateUser));
+    g_topBarUpdateCurrencies = installTrampoline(
+        g_base + OFF_TopBar_updateCurrencies,
+        reinterpret_cast<void *>(&onTopBarUpdateCurrencies));
+    g_registerSubmitOffline = installTrampoline(
+        g_base + OFF_RegisterEnterName_submitOffline,
+        reinterpret_cast<void *>(&onRegisterSubmitOffline));
+    g_registerEnterNameBack = installTrampoline(
+        g_base + OFF_RegisterEnterName_back,
+        reinterpret_cast<void *>(&onRegisterEnterNameBack));
+    g_sideDialogOpen = installTrampoline(
+        g_base + OFF_SideDialogLayer_open,
+        reinterpret_cast<void *>(&onSideDialogOpen));
+    g_accountMgmtDelete = installTrampoline(
+        g_base + OFF_AccountMgmt_deleteLambda,
+        reinterpret_cast<void *>(&onAccountMgmtDelete));
+    g_aboutDownloads = installTrampoline(
+        g_base + OFF_AboutContents_downloadsSetEnabled,
+        reinterpret_cast<void *>(&onAboutContentsDownloadsEnable));
+    g_aboutDownloads_cave = reinterpret_cast<uintptr_t>(g_aboutDownloads.cave);
+    g_topBarMemoriesClick = installTrampoline(
+        g_base + OFF_TopBar_memoriesClick,
+        reinterpret_cast<void *>(&onTopBarMemoriesClick));
+    g_songSelectInit = installTrampoline(
+        g_base + OFF_SongSelect_init,
+        reinterpret_cast<void *>(&onSongSelectInit));
+    g_songSelectDisableMpBtn = installTrampoline(
+        g_base + OFF_SongSelect_disableMpBtn,
+        reinterpret_cast<void *>(&onSongSelectDisableMpBtn));
+    g_songSelectSceneSetup = installTrampoline(
+        g_base + OFF_SongSelect_sceneSetup,
+        reinterpret_cast<void *>(&onSongSelectSceneSetupHook));
+    g_mainMenuInit = installTrampoline(
+        g_base + OFF_MainMenuScene_init,
+        reinterpret_cast<void *>(&onMainMenuInit));
+    g_resultSceneInit = installTrampoline(
+        g_base + OFF_ResultScene_init,
+        reinterpret_cast<void *>(&onResultSceneInit));
+    g_topBarHasPresets = installTrampoline(
+        g_base + OFF_TopBar_hasPresets,
+        reinterpret_cast<void *>(+[](void *topBar) -> int {
+            if (fakeOnlineIsOnlineMode())
+            {
+                loadPresets();
+                return (g_presets[0] >= 0 || g_presets[1] >= 0 || g_presets[2] >= 0) ? 1 : 0;
+            }
+            return reinterpret_cast<int (*)(void *)>(g_topBarHasPresets.cave)(topBar);
+        }));
+    g_topBarOpenPresetsDrawer = installTrampoline(
+        g_base + OFF_TopBar_openPresetsDrawer,
+        reinterpret_cast<void *>(+[](void *topBar) {
+            if (fakeOnlineIsOnlineMode())
+            {
+                prepareFakeOnlineUser();
+                void **slot = onlineUserSlot();
+                void *orig = slot ? *slot : nullptr;
+                if (slot)
+                    *slot = g_fakeUser;
+                reinterpret_cast<void (*)(void *)>(g_topBarOpenPresetsDrawer.cave)(topBar);
+                if (slot)
+                    *slot = orig;
+                return;
+            }
+            reinterpret_cast<void (*)(void *)>(g_topBarOpenPresetsDrawer.cave)(topBar);
+        }));
+    g_topBarOnPresetSlotClick = installTrampoline(
+        g_base + OFF_TopBar_onPresetSlotClick,
+        reinterpret_cast<void *>(+[](void *closure) {
+            if (fakeOnlineIsOnlineMode())
+            {
+                prepareFakeOnlineUser();
+                void **slot = onlineUserSlot();
+                void *orig = slot ? *slot : nullptr;
+                if (slot)
+                    *slot = g_fakeUser;
+                reinterpret_cast<void (*)(void *)>(g_topBarOnPresetSlotClick.cave)(closure);
+                if (slot)
+                    *slot = orig;
+                return;
+            }
+            reinterpret_cast<void (*)(void *)>(g_topBarOnPresetSlotClick.cave)(closure);
+        }));
+    g_topBarSelectPresetChar = installTrampoline(
+        g_base + OFF_TopBar_selectPresetCharacter,
+        reinterpret_cast<void *>(+[](void *topBar, int cid) {
+            if (fakeOnlineIsOnlineMode())
+            {
+                if (cid < 0)
+                    return;
+                void *cm = reinterpret_cast<void *(*)()>(g_base + OFF_CharacterManager_getInstance)();
+                if (!cm)
+                    return;
+                void **begin = *reinterpret_cast<void ***>(static_cast<char *>(cm) + 0x18);
+                void **end = *reinterpret_cast<void ***>(static_cast<char *>(cm) + 0x20);
+                void *targetCh = nullptr;
+                if (begin && end && begin <= end)
+                {
+                    for (void **it = begin; it != end; ++it)
+                    {
+                        if (*it && *reinterpret_cast<int *>(static_cast<char *>(*it) + 0xC) == cid)
+                        {
+                            targetCh = *it;
+                            break;
+                        }
+                    }
+                }
+                if (!targetCh)
+                    return;
+                *reinterpret_cast<void **>(static_cast<char *>(cm) + 0x58) = targetCh;
+                *reinterpret_cast<int *>(static_cast<char *>(cm) + 0x60) = cid;
+                reinterpret_cast<void (*)(void *, int)>(g_base + 0x00F93F3C)(cm, cid);
+                skillApplyActiveCharStats();
+                void *delegate = *reinterpret_cast<void **>(static_cast<char *>(topBar) + 0x2C0);
+                if (delegate && *reinterpret_cast<void ***>(delegate))
+                {
+                    int uncap = *reinterpret_cast<uint8_t *>(static_cast<char *>(targetCh) + 0xC9);
+                    gameVcall<void (*)(void *, int, int, int)>(delegate, 0x28, cid, uncap, 0);
+                }
+                reinterpret_cast<void (*)(void *)>(g_base + OFF_TopBar_updateUser)(topBar);
+                reinterpret_cast<void (*)(void *, int)>(g_base + OFF_TopBar_updateCurrencies)(topBar, 0);
+                return;
+            }
+            reinterpret_cast<void (*)(void *, int)>(g_topBarSelectPresetChar.cave)(topBar, cid);
+        }));
+    g_onlineManagerLogout = installTrampoline(
+        g_base + OFF_OnlineManager_logout,
+        reinterpret_cast<void *>(+[](void *self) {
+            if (g_inFakeLogout)
+                return;
+            reinterpret_cast<void (*)(void *)>(g_onlineManagerLogout.cave)(self);
+        }));
+}
+
+void fakeOnlineLoadPresets(int out3[3])
+{
+    loadPresets();
+    out3[0] = g_presets[0];
+    out3[1] = g_presets[1];
+    out3[2] = g_presets[2];
+}
+
+void fakeOnlineSavePresets(const int in3[3])
+{
+    g_presets[0] = in3[0];
+    g_presets[1] = in3[1];
+    g_presets[2] = in3[2];
+    g_presetsLoaded = true;
+    savePresets();
+}
+#endif // enableFakeOnline

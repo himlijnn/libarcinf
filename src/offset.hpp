@@ -7,13 +7,14 @@
 
 #define enableSecurityHook true
 #define enableKonzetsuSecurityHook true
+#define enableFakeOnline true
 
 /* 常用字符串 */
 
 #define TARGET "libcocos2dcpp.so"
 #define ASSETS_DIR "/sdcard/arcinf/assets/"
 #define PACKAGE_NAME "moe.inf.arc"
-#define CHAR101USERNAME " " // 101 号角色技能显示的用户名
+#define CHAR101USERNAME " " // 101 号角色技能离线时显示的用户名
 
 /* 基础功能 */
 
@@ -80,6 +81,71 @@
 #define OFF_LogicChart_setupNotesFromParsed_Warp 0x1765A1C  // bl #0x149c80c (challenge == 2)
 #define OFF_LogicChart_setupNotesFromParsed_Bound 0x1766698 // mov w26, w0 (challenge == 3)
 
+// 登录页 / 离线名片与用户名
+#define OFF_LoggedOutNetwork_init 0x1088078
+#define OFF_LoggedInNetwork_init 0x0087C23C
+#define OFF_LoggedInNetwork_logout 0x010FDA34
+#define OFF_ProfileCardLayer_init 0x00FF4718
+#define OFF_ProfileCardLayer_openBannerSelect 0x0096BB14
+#define OFF_ProfileCardLayer_onBannerSelected 0x008E4A00
+#define OFF_ProfileCardLayer_updateBanner 0x00D23B80
+#define OFF_ProfileCardLayer_setupUser 0x0154FC24
+#define OFF_UserCell_init 0x0080FC68
+#define OFF_UserCell_setUser 0x015A61C0
+#define OFF_TopBar_updateUser 0x00F2B1D4
+#define OFF_TopBar_updateCurrencies 0x016A6C2C
+#define OFF_MainMenuScene_showNetworkMenu 0x00F5B994
+#define OFF_MainMenuScene_showLoggedInNetworkMenu 0x015C88D4
+#define OFF_MainMenuScene_showUserRegisterEnterName 0x007E1DC4
+#define OFF_MainMenuScene_init 0x007FD57C
+#define OFF_Button_loadTextures 0x01597160
+#define OFF_ImageView_loadTexture 0x00EC4784
+#define OFF_CharacterManager_getInstance 0x015B9224
+#define OFF_CharStat_getFragStr 0x0193C0C4
+#define OFF_CharStat_getStepStr 0x00948BD8
+#define OFF_CharStat_getOverStr 0x0090E54C
+#define OFF_ExpBar_setProgress 0x00F8A31C
+#define OFF_Director_getWinSize 0x00E649F4
+#define OFF_Sprite_create 0x012ADBB4
+#define OFF_MakeFadeOut 0x01451EE8
+#define OFF_MakeDelayTime 0x0154F3F0
+#define OFF_MakeSequence 0x00CE07E4
+#define OFF_RegisterEnterName_submitOffline 0x008CA3F0
+#define OFF_RegisterEnterName_back 0x007B38E8
+#define OFF_SideDialogLayer_open 0x016DC5D0
+#define OFF_SideDialogLayer_close 0x00F26340
+#define OFF_LoadingLayer_show 0x019675F8
+#define OFF_AccountMgmt_deleteLambda 0x01123910
+#define OFF_AboutContents_downloadsSetEnabled 0x00F82DE8
+#define OFF_TopBar_memoriesClick 0x0091A49C
+#define OFF_IsAnyDialogOpen 0x00F28708
+#define OFF_Audio_playEffect 0x0145A73C
+#define OFF_DialogLayer_create 0x013A8784
+#define OFF_DialogLayer_close 0x00B9A174
+#define OFF_Director_getInstance 0x011767C0
+#define OFF_SongSelect_init 0x00E46E9C
+#define OFF_SongSelect_disableMpBtn 0x018B45F8
+#define OFF_SongSelect_sceneSetup 0x0095B718
+#define OFF_SongSelect_setupCaller 0x011DCF6C
+#define OFF_Story_axiomBtnLight 0x011DD770
+#define OFF_Story_axiomBtnOpacity 0x011DDDD8
+#define OFF_Story_axiomBtnOpacitySkip 0x011DDDA8
+#define OFF_OnlineManager_getCurrentUser 0x011A4934
+#define OFF_OnlineManager_logout 0x00FA3F1C
+#define OFF_ResultScene_init 0x009679B4
+#define OFF_TopBar_addButton 0x00A99878
+#define OFF_Localize 0x01A8458C
+#define OFF_Character_getFrag 0x00E621D8
+#define OFF_RenderCharUI_OnlineBranch 0x01808134
+#define OFF_RenderCharUI_OfflineFlag 0x01807B0C
+#define OFF_Result_calcRewards 0x010E9CC0
+#define OFF_Reward_init 0x0102C864
+#define OFF_Director_runningScene 0xB0
+#define OFF_Widget_addClickEventListener 0x178B250
+#define OFF_Button_setTitleText 0x11A3F2C
+#define OFF_TextField_getString 0xAC5DE0
+#define OFF_TextField_setPlaceHolder 0x1849FAC
+
 /* Credits */
 
 #define OFF_CREDITS_LINE 0xA990B4
@@ -122,6 +188,19 @@
 #define OFF_GetVisibleSize 0xE649F4         // getVisibleSize —— ABI 是 void f(Size *sret /*x8*/)，必须用 naked 垫片
 #define OFF_TopBarInit 0xC80A3C             // TopBar::init(std::string, bool, bool, TopBarDelegate*, bool)：x0 = TopBar 实例
 #define OFF_UserCellAnimateRating 0x1356220 // UserCell::animateRatingUpdate(int)：淡出 → 重跑 setupRating → 淡入
+
+/* 角色预设 (Loadout / Presets) */
+#define OFF_OperatorNew 0x01AF3E10
+#define OFF_CharacterSelect_loadPresets 0x016BD2CC
+#define OFF_CharacterSelect_loadPresetsDone 0x016BD348
+#define OFF_CharacterSelect_presetSlotCheck 0x016BD384
+#define OFF_CharacterSelect_presetSlotRead 0x016BD39C
+#define OFF_CharacterSelect_onSelectLoadoutSlot 0x0118F4D4
+#define OFF_CharacterSelect_onAwakenToggle 0x00AD894C
+#define OFF_TopBar_hasPresets 0x017C15D8
+#define OFF_TopBar_openPresetsDrawer 0x013B7C18
+#define OFF_TopBar_onPresetSlotClick 0x015AB960
+#define OFF_TopBar_selectPresetCharacter 0x016DC240
 
 /* Cocos Node 虚表槽（字节偏移） */
 #define OFF_VT_SET_POSITION 0x98
@@ -745,114 +824,172 @@ inline constexpr int kSongConstantCount =
 struct CharInfo
 {
     int8_t id; // -128 ~ 127
+    float over, step, frag;
     bool has_uncap;
     const char *skill_id, *skill_id_uncap; // skill_id_uncap 留空则读取 skill_id
 };
 
 inline constexpr CharInfo g_char_info[] = {
-    {0, true, "gauge_easy", ""},
-    {1, true, "", ""},
-    {2, true, "frags_kou", ""},
-    {3, false, "", ""},
-    {4, true, "note_mirror", "visual_ink"},
-    {5, true, "skill_reunion", ""},
-    {6, false, "", ""},
-    {7, false, "gauge_hard", ""},
-    {8, false, "frag_plus_10_pack_stellights", ""},
-    {9, false, "gauge_easy|frag_plus_15_pst&prs", ""},
-    {10, true, "gauge_hard|fail_frag_minus_100", "ilith_awakened_skill"},
-    {11, true, "frag_plus_5_side_light", "eto_uncap"},
-    {12, true, "visual_hide_hp", "luna_uncap"},
-    {13, true, "frag_plus_5_side_conflict", "shirabe_entry_fee"},
-    {14, false, "challenge_fullcombo_0gauge", ""},
-    {15, false, "gauge_overflow", ""},
-    {16, false, "gauge_easy|note_mirror", ""},
-    {17, false, "note_mirror", ""},
-    {18, false, "visual_tomato_pack_tonesphere", ""},
-    {19, true, "frag_rng_ayu", "ayu_uncap"},
-    {20, false, "gaugestart_30|gaugegain_70", ""},
-    {21, true, "combo_100-frag_1", "frags_yume"},
-    {22, false, "audio_gcemptyhit_pack_groovecoaster", ""},
-    {23, true, "gauge_saya", "skill_saya_uncap"},
-    {24, false, "gauge_chuni", ""},
-    {25, false, "kantandeshou", ""},
-    {26, true, "gauge_haruna", ""},
-    {27, true, "frags_nono", ""},
-    {28, true, "gauge_pandora", ""},
-    {29, true, "gauge_regulus", ""},
-    {30, true, "omatsuri_daynight", "skill_kanae_uncap"},
-    {31, false, "", ""},
-    {32, false, "", ""},
-    {33, false, "sometimes(note_mirror|frag_plus_5)", ""},
-    {34, true, "scoreclear_aa|visual_scoregauge", "skill_doroc_uncap"},
-    {35, false, "gauge_tempest", ""},
-    {36, true, "gauge_hard", ""},
-    {37, false, "gauge_ilith_summer", ""},
-    {38, false, "", ""},
-    {39, false, "note_mirror|visual_hide_far", ""},
-    {40, false, "frags_ongeki", ""},
-    {41, false, "gauge_areus", ""},
-    {42, true, "gauge_seele", ""},
-    {43, true, "gauge_isabelle", ""},
-    {44, false, "gauge_exhaustion", ""},
-    {45, false, "skill_lagrange", ""},
-    {46, false, "gauge_safe_10", ""},
-    {47, false, "frags_nami", ""},
-    {48, false, "skill_elizabeth", ""},
-    {49, false, "skill_lily", ""},
-    {50, false, "skill_kanae_midsummer", ""},
-    {51, false, "", ""},
-    {52, false, "", ""},
-    {53, false, "visual_ghost_skynotes", ""},
-    {54, false, "skill_vita", ""},
-    {55, false, "skill_fatalis", ""},
-    {56, false, "frags_ongeki_slash", ""},
-    {57, false, "frags_ongeki_hard", ""},
-    {58, false, "skill_amane", ""},
-    {59, false, "skill_kou_winter", ""},
-    {60, false, "", ""},
-    {61, false, "gauge_hard|note_mirror", ""},
-    {62, false, "skill_shama", ""},
-    {63, false, "skill_milk", ""},
-    {64, false, "skill_shikoku", ""},
-    {65, false, "skill_mika", ""},
-    {66, true, "skill_mithra", ""},
-    {67, false, "skill_toa", ""},
-    {68, false, "skill_nami_twilight", ""},
-    {69, false, "skill_ilith_ivy", ""},
-    {70, false, "skill_hikari_vanessa", ""},
-    {71, true, "skill_maya", "skill_maya_uncap"},
-    {72, false, "skill_intruder", ""},
-    {73, true, "skill_luin", "skill_luin_uncap"},
-    {74, false, "", ""},
-    {75, false, "skill_aichan", ""},
-    {76, false, "skill_luna_ilot", ""},
-    {77, false, "skill_eto_hoppe", ""},
-    {78, false, "skill_nell", ""},
-    {79, false, "skill_chinatsu", ""},
-    {80, false, "skill_tsumugi", ""},
-    {81, true, "skill_nai", ""},
-    {82, true, "skill_selene", ""},
-    {83, false, "skill_salt", ""},
-    {84, true, "skill_acid", ""},
-    {85, false, "skill_hikari_selene", ""},
-    {86, false, "skill_hikari_clear", ""},
-    {87, false, "skill_tairitsu_fail", ""},
-    {88, false, "skill_nami_sui", ""},
-    {89, true, "skill_nonoka", "skill_nonoka_uncap"},
-    {90, false, "skill_vita_arc", ""},
-    {91, false, "", ""},
-    {92, false, "skill_hikari_tairitsu_debut", ""},
-    {93, false, "skill_hp_slow_drain", ""},
-    {94, false, "skill_hprate_based_on_hp", ""},
-    {95, false, "skill_lost_to_85", ""},
-    {96, false, "skill_frag_doubled_after_earning_X", ""},
-    {97, false, "skill_saya_konzetsu", ""},
-    {98, false, "skill_insight_konzetsu", ""},
-    {99, false, "frags_preferred_song", ""},
-    {100, false, "skill_ilith_halloween", ""},
-    {101, false, "skill_stream_palette", ""},
-    {102, true, "skill_amiya", ""},
+    {0, 71, 71, 88, true, "gauge_easy", ""},
+    {1, 90, 90, 90, true, "", ""},
+    {2, 57.5f, 80.0f, 100.0f, true, "frags_kou", ""},
+    {3, 75, 75, 75, false, "", ""},
+    {4, 80, 100, 80, true, "note_mirror", "visual_ink"},
+    {5, 80.5f, 80.5f, 89.0f, true, "skill_reunion", ""},
+    {6, 95, 90, 70, false, "", ""},
+    {7, 79, 102, 79, false, "gauge_hard", ""},
+    {8, 65.5f, 84.0f, 65.5f, false, "frag_plus_10_pack_stellights", ""},
+    {9, 31.5f, 78.5f, 40.0f, false, "gauge_easy|frag_plus_15_pst&prs", ""},
+    {10, 50, 110, 50, true, "gauge_hard|fail_frag_minus_100", "ilith_awakened_skill"},
+    {11, 69.5f, 77.0f, 90.0f, true, "frag_plus_5_side_light", "eto_uncap"},
+    {12, 100.0f, 73.5f, 100.0f, true, "visual_hide_hp", "luna_uncap"},
+    {13, 68.0f, 78.5f, 92.5f, true, "frag_plus_5_side_conflict", "shirabe_entry_fee"},
+    {14, 61, 61, 78, false, "challenge_fullcombo_0gauge", ""},
+    {15, 78.5f, 99.0f, 61.0f, false, "gauge_overflow", ""},
+    {16, 50, 80, 67, false, "gauge_easy|note_mirror", ""},
+    {17, 70, 66, 92, false, "note_mirror", ""},
+    {18, 62, 46, 85, false, "visual_tomato_pack_tonesphere", ""},
+    {19, 59.5f, 93.0f, 50.0f, true, "frag_rng_ayu", "ayu_uncap"},
+    {20, 64, 40, 86, false, "gaugestart_30|gaugegain_70", ""},
+    {21, 56.0f, 83.5f, 62.5f, true, "combo_100-frag_1", "frags_yume"},
+    {22, 73.5f, 80.0f, 65.0f, false, "audio_gcemptyhit_pack_groovecoaster", ""},
+    {23, 105, 100, 95, true, "gauge_saya", "skill_saya_uncap"},
+    {24, 67, 93, 67, false, "gauge_chuni", ""},
+    {25, 84, 50, 88, false, "kantandeshou", ""},
+    {26, 80, 96, 74, true, "gauge_haruna", ""},
+    {27, 88.0f, 88.0f, 0.5f, true, "frags_nono", ""},
+    {28, 79, 99, 105, true, "gauge_pandora", ""},
+    {29, 80.0f, 108.0f, 80.5f, true, "gauge_regulus", ""},
+    {30, 60.0f, 85.5f, 105.0f, true, "omatsuri_daynight", "skill_kanae_uncap"},
+    {31, 80, 80, 50, false, "", ""},
+    {32, 80, 50, 80, false, "", ""},
+    {33, 63.5f, 64.5f, 87.5f, false, "sometimes(note_mirror|frag_plus_5)", ""},
+    {34, 35, 65, 81, true, "scoreclear_aa|visual_scoregauge", "skill_doroc_uncap"},
+    {35, 50, 100, 50, false, "gauge_tempest", ""}, // 游戏内已自动计算 step += 60
+    {36, 82, 100, 95, true, "gauge_hard", ""},
+    {37, 55, 110, 0, false, "gauge_ilith_summer", ""},
+    {38, 50, 80, 80, false, "", ""},
+    {39, 95.0f, 50.0f, 75.5f, false, "note_mirror|visual_hide_far", ""},
+    {40, 55, 74, 50, false, "frags_ongeki", ""},
+    {41, 70, 90, 70, false, "gauge_areus", ""},
+    {42, 100, 80, 80, true, "gauge_seele", ""},
+    {43, 80, 80, 100, true, "gauge_isabelle", ""},
+    {44, 99.0f, 56.0f, 65.5f, false, "gauge_exhaustion", ""},
+    {45, 80, 80, 80, false, "skill_lagrange", ""},
+    {46, 61, 79, 61, false, "gauge_safe_10", ""},
+    {47, 40.0f, 55.5f, 50.0f, false, "frags_nami", ""},
+    {48, 69.5f, 65.0f, 68.0f, false, "skill_elizabeth", ""},
+    {49, 62, 59, 60, false, "skill_lily", ""},
+    {50, 51.5f, 90.0f, 90.0f, false, "skill_kanae_midsummer", ""},
+    {51, 90.0f, 50.0f, 67.5f, false, "", ""},
+    {52, 67.5f, 90.0f, 50.0f, false, "", ""},
+    {53, 60, 90, 60, false, "visual_ghost_skynotes", ""},
+    {54, 100.0f, 75.5f, 51.0f, false, "skill_vita", ""},
+    {55, 200 + 100, 210 + 100, 50, false, "skill_fatalis", ""}, // 手动 += 100
+    {56, 85, 35, 35, false, "frags_ongeki_slash", ""},
+    {57, 50, 86, 85, false, "frags_ongeki_hard", ""},
+    {58, 92.5f, 92.5f, 47.5f, false, "skill_amane", ""},
+    {59, 50, 80, 50, false, "skill_kou_winter", ""},
+    {60, 75, 75, 75, false, "", ""},
+    {61, 80, 100, 80, false, "gauge_hard|note_mirror", ""},
+    {62, 50.0f, 60.5f, 90.0f, false, "skill_shama", ""},
+    {63, 50.0f, 50.0f, 80.5f, false, "skill_milk", ""},
+    {64, 100, 68, 50, false, "skill_shikoku", ""},
+    {65, 51.5f, 51.5f, 51.5f, false, "skill_mika", ""},
+    {66, 64.5f, 60.0f, 64.5f, true, "skill_mithra", ""},
+    {67, 65.0f, 53.0f, 100.5f, false, "skill_toa", ""},
+    {68, 59.5f, 85.0f, 50.0f, false, "skill_nami_twilight", ""},
+    {69, 58.5f, 58.5f, 58.5f, false, "skill_ilith_ivy", ""},
+    {70, 96, 96, 51, false, "skill_hikari_vanessa", ""},
+    {71, 57, 57, 50, true, "skill_maya", "skill_maya_uncap"},
+    {72, 75, 80, 115, false, "skill_intruder", ""},
+    {73, 64, 90, 80, true, "skill_luin", "skill_luin_uncap"},
+    {74, 90.0f, 67.5f, 50.0f, false, "", ""},
+    {75, 41.0f, 41.0f, 61.6f, false, "skill_aichan", ""},
+    {76, 34, 55, 48, false, "skill_luna_ilot", ""},
+    {77, 30.0f, 50.0f, 37.5f, false, "skill_eto_hoppe", ""},
+    {78, 55.5f, 103.0f, 90.0f, false, "skill_nell", ""},
+    {79, 66, 66, 60, false, "skill_chinatsu", ""},
+    {80, 55.0f, 35.5f, 50.5f, false, "skill_tsumugi", ""},
+    {81, 72.0f, 62.0f, 102.5f, true, "skill_nai", ""},
+    {82, 91.5f, 75.0f, 76.0f, true, "skill_selene", ""},
+    {83, 44.5f, 50.0f, 44.5f, false, "skill_salt", ""},
+    {84, 56, 53, 89, true, "skill_acid", ""},
+    {85, 84, 84, 50, false, "skill_hikari_selene", ""},
+    {86, 39.5f, 55.0f, 47.0f, false, "skill_hikari_clear", ""},
+    {87, 105, 73, 55, false, "skill_tairitsu_fail", ""},
+    {88, 55, 59, 49, false, "skill_nami_sui", ""},
+    {89, 53.5f, 70.0f, 89.5f, true, "skill_nonoka", "skill_nonoka_uncap"},
+    {90, 110, 64, 52, false, "skill_vita_arc", ""},
+    {91, 50.0f, 67.5f, 90.0f, false, "", ""},
+    {92, 94, 94, 35, false, "skill_hikari_tairitsu_debut", ""},
+    {93, 68, 110, 68, false, "skill_hp_slow_drain", ""},
+    {94, 105, 63, 63, false, "skill_hprate_based_on_hp", ""},
+    {95, 65.0f, 65.0f, 103.5f, false, "skill_lost_to_85", ""},
+    {96, 13.5f, 58.0f, 65.0f, false, "skill_frag_doubled_after_earning_X", ""},
+    {97, 120, 160 + 5, 125, false, "skill_saya_konzetsu", ""}, // 手动 += 5
+    {98, 80, 125, 85, false, "skill_insight_konzetsu", ""},
+    {99, 50.0f, 58.0f, 66.5f, false, "frags_preferred_song", ""},
+    {100, 60, 101, 60, false, "skill_ilith_halloween", ""},
+    {101, 66, 63, 72, false, "skill_stream_palette", ""},
+    {102, 74, 85, 72, true, "skill_amiya", ""},
 };
 
 inline constexpr int g_char_num = (int)(sizeof(g_char_info) / sizeof(g_char_info[0]));
+
+/* 伪在线可配置常量 */
+
+#define FAKE_STAMINA_STR "12"
+#define FAKE_MEMORIES_COUNT "0"
+#define FAKE_USER_CODE "000000000"
+#define FAKE_USER_ID 100000u                    // usually useless
+#define FAKE_OFFLINE_EMAIL "contact@lowiro.com" // usually useless
+
+inline constexpr const char *g_all_banner_names[] = {
+    "course_banner_1",
+    "course_banner_2",
+    "course_banner_3",
+    "course_banner_4",
+    "course_banner_5",
+    "course_banner_6",
+    "course_banner_7",
+    "course_banner_8",
+    "course_banner_9",
+    "course_banner_10",
+    "course_banner_11",
+    "course_banner_12",
+    "online_banner_2024_06",
+    "online_banner_2024_07",
+    "online_banner_2024_08",
+    "online_banner_2024_09",
+    "online_banner_2024_10",
+    "online_banner_2024_11",
+    "online_banner_2024_12",
+    "online_banner_2025_01",
+    "online_banner_2025_02",
+    "online_banner_2025_03",
+    "online_banner_2025_04",
+    "online_banner_2025_05",
+    "online_banner_2025_06",
+    "online_banner_2025_07",
+    "online_banner_2025_08",
+    "online_banner_2025_09",
+    "online_banner_2025_10",
+    "online_banner_2025_11",
+    "online_banner_2025_12",
+    "online_banner_2026_01",
+    "online_banner_2026_02",
+    "online_banner_2026_03",
+    "online_banner_2026_04",
+    "online_banner_2026_05",
+    "online_banner_2026_06",
+    "online_banner_2026_07",
+    "online_banner_2026_08",
+    "online_banner_2026_09",
+    "online_banner_2026_10",
+    "online_banner_2026_11",
+    "online_banner_2026_12",
+};
+
+inline constexpr int g_all_banner_count =
+    static_cast<int>(sizeof(g_all_banner_names) / sizeof(g_all_banner_names[0]));

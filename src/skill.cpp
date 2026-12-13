@@ -32,8 +32,10 @@
 //
 //
 
-#include <dlfcn.h>
+#include <cmath>
 #include <cstdint>
+#include <cstdio>
+#include <dlfcn.h>
 
 #include "game.hpp"
 #include "hook.hpp"
@@ -137,6 +139,248 @@ static void setWidgetEnabled(int64_t node_addr_field, bool en)
         se(node, en);
 }
 
+static void setLabelColor3B(int64_t node_addr_field, const uint8_t rgb[4])
+{
+    void *node = *(void **)(node_addr_field);
+    if (!node || !*(void **)node)
+        return;
+    typedef void (*SC)(void *, const uint8_t *);
+    SC sc = *(SC *)((char *)*(void **)node + 0x4A0);
+    if (sc)
+        sc(node, rgb);
+}
+
+static Trampoline g_getFrag;
+static Trampoline g_renderOnlineBranch;
+static Trampoline g_calcRewards;
+static Trampoline g_rewardInit;
+static Trampoline g_charSelectLoadPresets;
+static Trampoline g_selectLoadoutSlot;
+static Trampoline g_awakenToggle;
+static Trampoline g_axiomLight;
+static Trampoline g_axiomOpacity;
+static bool g_forceAwakenCaller = false;
+
+__attribute__((used)) static uintptr_t g_renderOnlineBranch_cave __asm__("g_renderOnlineBranch_cave") = 0;
+__attribute__((used)) static uintptr_t g_axiomLight_cave __asm__("g_axiomLight_cave") = 0;
+__attribute__((used)) static uintptr_t g_axiomOpacity_cave __asm__("g_axiomOpacity_cave") = 0;
+__attribute__((used)) static uintptr_t g_axiomOpacity_skip __asm__("g_axiomOpacity_skip") = 0;
+__attribute__((used)) static uintptr_t g_calcRewards_cave __asm__("g_calcRewards_cave") = 0;
+__attribute__((used)) static uintptr_t g_charSelectLoadPresets_cave __asm__("g_charSelectLoadPresets_cave") = 0;
+__attribute__((used)) static uintptr_t g_charSelectLoadPresets_done __asm__("g_charSelectLoadPresets_done") = 0;
+
+static void skillLog(const char *fmt, ...)
+{
+    typedef int (*PFN_Log)(int, const char *, const char *, ...);
+    static PFN_Log fn = nullptr;
+    if (!fn)
+    {
+        fn = reinterpret_cast<PFN_Log>(dlsym(RTLD_DEFAULT, "__android_log_print"));
+        if (!fn)
+        {
+            if (void *h = dlopen("liblog.so", RTLD_LAZY))
+                fn = reinterpret_cast<PFN_Log>(dlsym(h, "__android_log_print"));
+        }
+    }
+    if (!fn)
+        return;
+    char buf[256];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(buf, sizeof(buf), fmt, ap);
+    va_end(ap);
+    fn(4, "arcinf", "%s", buf);
+}
+
+static void applyCharStats(int64_t obj, int cid)
+{
+    if (!obj)
+        return;
+    const CharInfo *ci = findChar(cid);
+    if (!ci)
+        return;
+    float frag = ci->frag;
+    float prog = ci->step;
+    float over = ci->over;
+    const int level = ci->has_uncap ? 30 : 20;
+
+    if (!fakeOnlineIsOnlineMode())
+    {
+        frag = 0.0f;
+        prog = 0.0f;
+        over = 0.0f;
+        if (cid == 98)
+            *reinterpret_cast<int *>(obj + 0xE8) = 0;
+    }
+    else if (cid == 98)
+    {
+        const int s = potentialCountBeyondScores();
+        *reinterpret_cast<int *>(obj + 0xE8) = s;
+        const int bonus = (s > 50) ? 50 : (s < 0 ? 0 : s);
+        frag = ci->frag + static_cast<float>(bonus);
+        prog = ci->step + static_cast<float>(bonus);
+        over = ci->over + static_cast<float>(bonus);
+    }
+
+    *reinterpret_cast<float *>(obj + 0xAC) = frag;
+    *reinterpret_cast<float *>(obj + 0xB0) = prog;
+    *reinterpret_cast<float *>(obj + 0xB4) = over;
+    *reinterpret_cast<int *>(obj + 0xB8) = static_cast<int>(frag);
+    *reinterpret_cast<int *>(obj + 0xBC) = static_cast<int>(prog);
+    *reinterpret_cast<int *>(obj + 0xC0) = level;
+    *reinterpret_cast<int *>(obj + 0xC4) = level;
+}
+
+void skillApplyActiveCharStats(void)
+{
+    void *cm = reinterpret_cast<void *(*)()>(g_base + OFF_CharacterManager_getInstance)();
+    if (!cm)
+        return;
+
+    auto applyPtr = [](void *ch) {
+        if (!ch)
+            return;
+        int cid = *reinterpret_cast<int *>(reinterpret_cast<uintptr_t>(ch) + 0xC);
+        applyCharStats(reinterpret_cast<int64_t>(ch), cid);
+    };
+
+    applyPtr(*reinterpret_cast<void *const *>(reinterpret_cast<uintptr_t>(cm) + 0x58));
+    applyPtr(*reinterpret_cast<void *const *>(reinterpret_cast<uintptr_t>(cm) + 0x68));
+
+    void **begin = *reinterpret_cast<void ***>(reinterpret_cast<uintptr_t>(cm) + 0x18);
+    void **end = *reinterpret_cast<void ***>(reinterpret_cast<uintptr_t>(cm) + 0x20);
+    if (begin && end && begin <= end)
+    {
+        for (void **it = begin; it != end; ++it)
+            applyPtr(*it);
+    }
+}
+
+static float onCharacterGetFrag(void *ch)
+{
+    if (ch)
+    {
+        int cid = *reinterpret_cast<int *>(reinterpret_cast<uintptr_t>(ch) + 0xC);
+        applyCharStats(reinterpret_cast<int64_t>(ch), cid);
+    }
+    return reinterpret_cast<float (*)(void *)>(g_getFrag.cave)(ch);
+}
+
+__attribute__((used)) extern "C" int skillIsOnlineHelper(void) __asm__("skillIsOnlineHelper");
+__attribute__((used)) extern "C" int skillIsOnlineHelper(void)
+{
+    return fakeOnlineIsOnlineMode() ? 1 : 0;
+}
+
+__attribute__((used)) extern "C" void skillPrepCalcRewards(void *ch) __asm__("skillPrepCalcRewards");
+__attribute__((used)) extern "C" void skillPrepCalcRewards(void *ch)
+{
+    int cid = ch ? *reinterpret_cast<int *>(reinterpret_cast<uintptr_t>(ch) + 0xC) : -1;
+    if (ch)
+        applyCharStats(reinterpret_cast<int64_t>(ch), cid);
+    skillApplyActiveCharStats();
+    float f = ch ? *reinterpret_cast<float *>(reinterpret_cast<uintptr_t>(ch) + 0xAC) : -1.0f;
+    skillLog("skillPrepCalcRewards ch=%p cid=%d frag=%.1f", ch, cid, f);
+}
+
+__attribute__((naked)) static void onRenderCharUIOnlineBranch(void)
+{
+    asm volatile(
+        "stp x0, x1, [sp, #-0x30]!\n"
+        "stp x2, x3, [sp, #0x10]\n"
+        "str x30, [sp, #0x20]\n"
+        "bl  skillIsOnlineHelper\n"
+        "cbz w0, 1f\n"
+        "mov w21, #1\n"
+        "mov w28, #1\n"
+        "mov w22, #1\n"
+        "1:\n"
+        "ldr x30, [sp, #0x20]\n"
+        "ldp x2, x3, [sp, #0x10]\n"
+        "ldp x0, x1, [sp], #0x30\n"
+        "adrp x16, g_renderOnlineBranch_cave\n"
+        "ldr x16, [x16, #:lo12:g_renderOnlineBranch_cave]\n"
+        "br x16\n");
+}
+
+__attribute__((naked)) static void onStoryAxiomBtnLight(void)
+{
+    asm volatile(
+        "stp x0, x1, [sp, #-0x30]!\n"
+        "stp x2, x3, [sp, #0x10]\n"
+        "str x30, [sp, #0x20]\n"
+        "bl  skillIsOnlineHelper\n"
+        "cbz w0, 1f\n"
+        "mov w21, #1\n"
+        "1:\n"
+        "ldr x30, [sp, #0x20]\n"
+        "ldp x2, x3, [sp, #0x10]\n"
+        "ldp x0, x1, [sp], #0x30\n"
+        "adrp x16, g_axiomLight_cave\n"
+        "ldr x16, [x16, #:lo12:g_axiomLight_cave]\n"
+        "br x16\n");
+}
+
+__attribute__((naked)) static void onStoryAxiomBtnOpacity(void)
+{
+    asm volatile(
+        "stp x0, x1, [sp, #-0x30]!\n"
+        "stp x2, x3, [sp, #0x10]\n"
+        "str x30, [sp, #0x20]\n"
+        "bl  skillIsOnlineHelper\n"
+        "mov w17, w0\n"
+        "ldr x30, [sp, #0x20]\n"
+        "ldp x2, x3, [sp, #0x10]\n"
+        "ldp x0, x1, [sp], #0x30\n"
+        "cbnz w17, 1f\n"
+        "adrp x16, g_axiomOpacity_cave\n"
+        "ldr x16, [x16, #:lo12:g_axiomOpacity_cave]\n"
+        "br x16\n"
+        "1:\n"
+        "adrp x16, g_axiomOpacity_skip\n"
+        "ldr x16, [x16, #:lo12:g_axiomOpacity_skip]\n"
+        "br x16\n");
+}
+
+static bool onRewardInit(void *self, void *playAward, int a2, int isOnline, int mode, int a5, void *a6)
+{
+    if (fakeOnlineIsOnlineMode())
+    {
+        isOnline = 1;
+        skillApplyActiveCharStats();
+    }
+    float mult = playAward ? *reinterpret_cast<float *>(reinterpret_cast<uintptr_t>(playAward) + 0x24) : -1.0f;
+    skillLog("onRewardInit self=%p playAward=%p isOnline=%d mode=%d fragMult=%.3f",
+             self, playAward, isOnline, mode, mult);
+    return reinterpret_cast<bool (*)(void *, void *, int, int, int, int, void *)>(
+        g_rewardInit.cave)(self, playAward, a2, isOnline, mode, a5, a6);
+}
+
+__attribute__((naked)) static void onCalcRewards(void)
+{
+    asm volatile(
+        "stp x0, x1, [sp, #-0x60]!\n"
+        "stp x2, x3, [sp, #0x10]\n"
+        "stp x4, x5, [sp, #0x20]\n"
+        "stp x6, x7, [sp, #0x30]\n"
+        "stp x8, x30, [sp, #0x40]\n"
+        "bl  skillIsOnlineHelper\n"
+        "cbz w0, 1f\n"
+        "ldr x0, [sp, #0x08]\n"
+        "bl  skillPrepCalcRewards\n"
+        "mov w17, #1\n"
+        "str x17, [sp, #0x10]\n"
+        "1:\n"
+        "ldp x8, x30, [sp, #0x40]\n"
+        "ldp x6, x7, [sp, #0x30]\n"
+        "ldp x4, x5, [sp, #0x20]\n"
+        "ldp x2, x3, [sp, #0x10]\n"
+        "ldp x0, x1, [sp], #0x60\n"
+        "adrp x16, g_calcRewards_cave\n"
+        "ldr x16, [x16, #:lo12:g_calcRewards_cave]\n"
+        "br x16\n");
+}
+
 static void forceAwakenUi(int64_t a1, int64_t obj, int cid)
 {
     if (!obj || cid < 0 || cid >= g_char_num || !hasUncap(cid))
@@ -151,11 +395,32 @@ int64_t onRenderCharUI(int64_t a1)
 {
     getPrefs::Awakened();
 
+    int64_t preObj = a1 ? *(int64_t *)(a1 + 784) : 0;
+    int preCid = preObj ? *(int *)(preObj + 12) : -1;
+    applyCharStats(preObj, preCid);
+    skillApplyActiveCharStats();
+
     int64_t ret = ((PFN_RenderCharUI)g_render.cave)(a1);
 
     int64_t obj = a1 ? *(int64_t *)(a1 + 784) : 0;
     int cid = obj ? *(int *)(obj + 12) : -1;
+    applyCharStats(obj, cid);
     forceAwakenUi(a1, obj, cid);
+    if (fakeOnlineIsOnlineMode())
+    {
+        setNodeVisible(a1 + 0x558, false);
+        setWidgetEnabled(a1 + 0x558, false);
+        for (int off = 0x560; off <= 0x588; off += 8)
+            setNodeVisible(a1 + off, false);
+        if (cid >= 0 && cid < g_char_num && hasUncap(cid) && !settingsIsAwakened(cid))
+        {
+            setNodeVisible(a1 + 0x540, false);
+            setWidgetEnabled(a1 + 0x540, false);
+            static constexpr uint8_t kAwakenedLvColor[4] = { 0xD2, 0xC8, 0xFC, 0xFF };
+            setLabelColor3B(a1 + 0x548, kAwakenedLvColor);
+            setLabelColor3B(a1 + 0x550, kAwakenedLvColor);
+        }
+    }
     return ret;
 }
 
@@ -179,7 +444,7 @@ int64_t onModifyCharState(int64_t a1, int64_t a2, char a3, char a4, char a5)
 
     uintptr_t caller = lr - g_base;
     int cid = a2 ? *(int *)(a2 + 12) : -1;
-    bool isAwaken = (caller == OFF_AWAKEN_CALLER);
+    bool isAwaken = g_forceAwakenCaller || (caller == OFF_AWAKEN_CALLER);
     if (isAwaken && cid >= 0 && cid < g_char_num && hasUncap(cid))
     {
         settingsSetAwaken(cid, !settingsIsAwakened(cid));
@@ -189,6 +454,7 @@ int64_t onModifyCharState(int64_t a1, int64_t a2, char a3, char a4, char a5)
         *(int *)(a2 + 168) = on;
         *(uint8_t *)(a2 + 202) = (uint8_t)(on ? 0 : 1);
         *(int *)(a2 + 192) = 30;
+        applyCharStats(a2, cid);
         rebuildSkill(a2, cid);
     }
 
@@ -218,6 +484,8 @@ int64_t onRefreshCharState(int64_t a1, char a2)
         *(uint8_t *)(obj + 202) = (uint8_t)(on ? 0 : 1);
         *(int *)(obj + 192) = 30;
     }
+    if (obj && cid >= 0)
+        applyCharStats(obj, cid);
 
     if (isAwakenBtn)
         g_RenderCharUI(a1);
@@ -240,6 +508,7 @@ int64_t setupSkill(int64_t obj, int char_id)
         *reinterpret_cast<uint8_t *>(obj + 201) = (uint8_t)settingsIsAwakened(char_id);
 
     g_file_name_ctor(reinterpret_cast<void *>(obj), char_id);
+    applyCharStats(obj, char_id);
 
     const CharInfo *ci = findChar(char_id);
 
@@ -294,7 +563,7 @@ struct FakeUserSlot
     uint8_t tail[0x28]; 
 };
 
-__attribute__((used)) static const FakeUserSlot g_fake_user __asm__("g_fake_user") =
+__attribute__((used)) static FakeUserSlot g_fake_user __asm__("g_fake_user") =
     []() constexpr {
         FakeUserSlot slot = {};
         constexpr size_t n = sizeof(CHAR101USERNAME) - 1;
@@ -303,6 +572,79 @@ __attribute__((used)) static const FakeUserSlot g_fake_user __asm__("g_fake_user
             slot.name[1 + i] = static_cast<uint8_t>(CHAR101USERNAME[i]);
         return slot;
     }();
+
+void skillSyncChar101Username(const char *name)
+{
+    const char *src = (name && name[0]) ? name : CHAR101USERNAME;
+    size_t len = __builtin_strlen(src);
+    if (len > 22)
+        len = 22;
+    memset(g_fake_user.name, 0, sizeof(g_fake_user.name));
+    g_fake_user.name[0] = static_cast<uint8_t>(len << 1);
+    for (size_t i = 0; i < len; ++i)
+        g_fake_user.name[1 + i] = static_cast<uint8_t>(src[i]);
+}
+
+__attribute__((used)) static uintptr_t g_border1_normal __asm__("g_border1_normal") = 0;
+__attribute__((used)) static uintptr_t g_border1_max __asm__("g_border1_max") = 0;
+__attribute__((used)) static uintptr_t g_border2_normal __asm__("g_border2_normal") = 0;
+__attribute__((used)) static uintptr_t g_border2_max __asm__("g_border2_max") = 0;
+
+__attribute__((naked)) static void onBorderCheck1(void)
+{
+    asm volatile(
+        "stp x0, x1, [sp, #-0x30]!\n"
+        "stp x2, x3, [sp, #0x10]\n"
+        "str x30, [sp, #0x20]\n"
+        "bl  skillIsOnlineHelper\n"
+        "cbz w0, 1f\n"
+        "ldr x30, [sp, #0x20]\n"
+        "ldp x2, x3, [sp, #0x10]\n"
+        "ldp x0, x1, [sp], #0x30\n"
+        "ldr x8, [x19, #0x4c0]\n"
+        "ldr w8, [x8, #0xc0]\n"
+        "cmp w8, #0x1e\n"
+        "b.ne 2f\n"
+        "adrp x16, g_border1_max\n"
+        "ldr x16, [x16, #:lo12:g_border1_max]\n"
+        "br  x16\n"
+        "1:\n"
+        "ldr x30, [sp, #0x20]\n"
+        "ldp x2, x3, [sp, #0x10]\n"
+        "ldp x0, x1, [sp], #0x30\n"
+        "2:\n"
+        "adrp x16, g_border1_normal\n"
+        "ldr x16, [x16, #:lo12:g_border1_normal]\n"
+        "br  x16\n");
+}
+
+__attribute__((naked)) static void onBorderCheck2(void)
+{
+    asm volatile(
+        "stp x0, x1, [sp, #-0x30]!\n"
+        "stp x2, x3, [sp, #0x10]\n"
+        "str x30, [sp, #0x20]\n"
+        "bl  skillIsOnlineHelper\n"
+        "cbz w0, 1f\n"
+        "ldr x30, [sp, #0x20]\n"
+        "ldp x2, x3, [sp, #0x10]\n"
+        "ldp x0, x1, [sp], #0x30\n"
+        "ldr x8, [x19, #0x4c0]\n"
+        "ldr w8, [x8, #0xc0]\n"
+        "cmp w8, #0x1e\n"
+        "b.ne 2f\n"
+        "adrp x16, g_border2_max\n"
+        "ldr x16, [x16, #:lo12:g_border2_max]\n"
+        "br  x16\n"
+        "1:\n"
+        "ldr x30, [sp, #0x20]\n"
+        "ldp x2, x3, [sp, #0x10]\n"
+        "ldp x0, x1, [sp], #0x30\n"
+        "2:\n"
+        "adrp x16, g_border2_normal\n"
+        "ldr x16, [x16, #:lo12:g_border2_normal]\n"
+        "br  x16\n");
+}
 
 __attribute__((used)) static uintptr_t g_userslot1_add __asm__("g_userslot1_add") = 0;
 
@@ -335,6 +677,88 @@ __attribute__((naked)) static void onUserSlot1(void)
         "br   x16");
 }
 
+__attribute__((used)) extern "C" void skillInitCharSelectPresets(int64_t charSelect) __asm__("skillInitCharSelectPresets");
+__attribute__((used)) extern "C" void skillInitCharSelectPresets(int64_t charSelect)
+{
+    if (!charSelect)
+        return;
+    int presets[3] = {-1, -1, -1};
+    fakeOnlineLoadPresets(presets);
+    void *old = *reinterpret_cast<void **>(charSelect + 0x498);
+    if (old)
+    {
+        reinterpret_cast<void (*)(void *)>(g_base + 0x01AF3E30)(old);
+    }
+    int *buf = reinterpret_cast<int *>(
+        reinterpret_cast<void *(*)(size_t)>(g_base + OFF_OperatorNew)(3 * sizeof(int)));
+    buf[0] = presets[0];
+    buf[1] = presets[1];
+    buf[2] = presets[2];
+    *reinterpret_cast<int **>(charSelect + 0x498) = buf;
+    *reinterpret_cast<int **>(charSelect + 0x4A0) = buf + 3;
+    *reinterpret_cast<int **>(charSelect + 0x4A8) = buf + 3;
+}
+
+__attribute__((naked)) static void onCharSelectLoadPresets(void)
+{
+    asm volatile(
+        "stp x0, x1, [sp, #-0x30]!\n"
+        "stp x2, x3, [sp, #0x10]\n"
+        "str x30, [sp, #0x20]\n"
+        "bl  skillIsOnlineHelper\n"
+        "cbz w0, 1f\n"
+        "ldr x30, [sp, #0x20]\n"
+        "ldp x2, x3, [sp, #0x10]\n"
+        "ldp x0, x1, [sp], #0x30\n"
+        "ldr x0, [x20, #0x478]\n"
+        "ldr x8, [x0]\n"
+        "ldr x8, [x8, #0x1f0]\n"
+        "mov w2, #3\n"
+        "mov x1, x21\n"
+        "blr x8\n"
+        "mov x0, x20\n"
+        "bl  skillInitCharSelectPresets\n"
+        "adrp x16, g_charSelectLoadPresets_done\n"
+        "ldr x16, [x16, #:lo12:g_charSelectLoadPresets_done]\n"
+        "br  x16\n"
+        "1:\n"
+        "ldr x30, [sp, #0x20]\n"
+        "ldp x2, x3, [sp, #0x10]\n"
+        "ldp x0, x1, [sp], #0x30\n"
+        "adrp x16, g_charSelectLoadPresets_cave\n"
+        "ldr x16, [x16, #:lo12:g_charSelectLoadPresets_cave]\n"
+        "br  x16\n");
+}
+
+static void onSelectLoadoutSlot(int64_t self, int slotIdx)
+{
+    reinterpret_cast<void (*)(int64_t, int)>(g_selectLoadoutSlot.cave)(self, slotIdx);
+    if (fakeOnlineIsOnlineMode() && self)
+    {
+        int *begin = *reinterpret_cast<int **>(self + 0x498);
+        int *end = *reinterpret_cast<int **>(self + 0x4A0);
+        if (begin && end && (end - begin) >= 3)
+            fakeOnlineSavePresets(begin);
+    }
+}
+
+static void onAwakenToggle(int64_t self)
+{
+    if (self)
+    {
+        int64_t delegate = *reinterpret_cast<int64_t *>(self + 0x5E8);
+        int64_t obj = *reinterpret_cast<int64_t *>(self + 0x310);
+        if (delegate && obj)
+        {
+            g_forceAwakenCaller = true;
+            onModifyCharState(delegate, obj, 1, 0, 1);
+            g_forceAwakenCaller = false;
+            return;
+        }
+    }
+    reinterpret_cast<void (*)(int64_t)>(g_awakenToggle.cave)(self);
+}
+
 void installSkillHook()
 {
     (void)dlopen(TARGET, RTLD_NOW | RTLD_GLOBAL);
@@ -350,6 +774,31 @@ void installSkillHook()
     g_render = installTrampoline(g_base + OFF_RenderCharUI, (void *)&onRenderCharUI);
     g_awaken = installTrampoline(g_base + OFF_AwakenCheck, (void *)&onAwakenCheck);
     g_modify = installTrampoline(g_base + OFF_ModifyCharState, (void *)&onModifyCharState);
+    g_getFrag = installTrampoline(g_base + OFF_Character_getFrag, (void *)&onCharacterGetFrag);
+    g_renderOnlineBranch = installTrampoline(g_base + OFF_RenderCharUI_OnlineBranch, (void *)&onRenderCharUIOnlineBranch);
+    g_renderOnlineBranch_cave = reinterpret_cast<uintptr_t>(g_renderOnlineBranch.cave);
+    g_calcRewards = installTrampoline(g_base + OFF_Result_calcRewards, (void *)&onCalcRewards);
+    g_calcRewards_cave = reinterpret_cast<uintptr_t>(g_calcRewards.cave);
+    g_rewardInit = installTrampoline(g_base + OFF_Reward_init, (void *)&onRewardInit);
+    patchWord(g_base + 0x014408B8, 0x1400000E); // bl #0xd1ac8c -> b #0x014408F0（跳过技能锁定 LoadingLayer）
+    patchWord(g_base + 0x017DA7B8, 0xD503201F); // nop cbnz w8, #0x17da7cc（退出角色界面不因技能锁定弹出 LoadingLayer）
+    patchWord(g_base + 0x017DA7C8, 0x14000027); // cbz -> b #0x017DA864（退出角色界面不弹出 LoadingLayer）
+    g_border1_normal = g_base + 0x01079B48;
+    g_border1_max = g_base + 0x0107994C;
+    g_border2_normal = g_base + 0x01079D4C;
+    g_border2_max = g_base + 0x01079C9C;
+    (void)installTrampoline(g_base + 0x0107993C, (void *)&onBorderCheck1);
+    (void)installTrampoline(g_base + 0x01079C8C, (void *)&onBorderCheck2);
+    g_charSelectLoadPresets = installTrampoline(g_base + OFF_CharacterSelect_loadPresets, (void *)&onCharSelectLoadPresets);
+    g_charSelectLoadPresets_cave = reinterpret_cast<uintptr_t>(g_charSelectLoadPresets.cave);
+    g_charSelectLoadPresets_done = g_base + OFF_CharacterSelect_loadPresetsDone;
+    g_selectLoadoutSlot = installTrampoline(g_base + OFF_CharacterSelect_onSelectLoadoutSlot, (void *)&onSelectLoadoutSlot);
+    g_awakenToggle = installTrampoline(g_base + OFF_CharacterSelect_onAwakenToggle, (void *)&onAwakenToggle);
+    g_axiomLight = installTrampoline(g_base + OFF_Story_axiomBtnLight, (void *)&onStoryAxiomBtnLight);
+    g_axiomLight_cave = reinterpret_cast<uintptr_t>(g_axiomLight.cave);
+    g_axiomOpacity = installTrampoline(g_base + OFF_Story_axiomBtnOpacity, (void *)&onStoryAxiomBtnOpacity);
+    g_axiomOpacity_cave = reinterpret_cast<uintptr_t>(g_axiomOpacity.cave);
+    g_axiomOpacity_skip = g_base + OFF_Story_axiomBtnOpacitySkip;
     g_userslot1_add = g_base + OFF_CHAR101USERNAME_ADD;
     g_userslot1 = installTrampoline(g_base + (OFF_CHAR101USERNAME_ADD - 0x10), (void *)&onUserSlot1);
 }

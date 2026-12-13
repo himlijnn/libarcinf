@@ -13,6 +13,9 @@ void installSecurityHook();
 void installPotentialHook();
 void installAudioHook();
 void installKonzetsuHook();
+void installFakeOnlineHook();
+int potentialCountBeyondScores(void);
+int potentialGetX1000(void);
 
 // 存档读写由 settings.cpp 实现，其它模块只读内存
 
@@ -37,9 +40,18 @@ int settingsIsShowPotential(void);
 int settingsIsAwakened(int id);
 int settingsIsKonzetsuAny(void);
 void settingsSetAwaken(int id, int on);
+bool fakeOnlineIsOnlineMode(void);
+void fakeOnlineLoadPresets(int out3[3]);
+void fakeOnlineSavePresets(const int in3[3]);
+void fakeOnlineOnTopBarInit(void *topBar, const void *title, int a2, int a3, int a4, void *delegate, int a6);
+void skillApplyActiveCharStats(void);
+void skillSyncChar101Username(const char *name);
 
 void autoplayApply(int on);
 void securityApply(int on);
 int securityIsNotSaved(void);
 void potentialOnToggled(int on);
 void konzetsuApply(int index, int on);
+void fakeOnlineSetupLoggedOutNetwork(void *root);
+void fakeOnlineOnLoggedOutNetworkLoaded(void *root);
+void fakeOnlineApplyToUserCell(void *panel, void *root);

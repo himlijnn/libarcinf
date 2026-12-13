@@ -78,6 +78,19 @@ private:
     GameStr str_ = {};
 };
 
+struct LocalizedGameStr
+{
+    GameStr gs = {};
+    LocalizedGameStr() = default;
+    LocalizedGameStr(const LocalizedGameStr &) = delete;
+    ~LocalizedGameStr() { gameStrFree(&gs); }
+};
+
+inline LocalizedGameStr gameLocalize(const char *key)
+{
+    return reinterpret_cast<LocalizedGameStr (*)(const char *)>(g_base + OFF_Localize)(key);
+}
+
 // UserDefault：内部转成 SharedPreferences，this 参数游戏自己不用，传 nullptr 安全。
 
 inline int gameGetBool(const char *key, int def)
