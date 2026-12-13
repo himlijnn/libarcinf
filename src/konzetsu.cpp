@@ -6,20 +6,20 @@
 
 namespace
 {
-// 晦涩之道（音符渐隐区间）：0x1633B50 原为 `bl #0x149c80c`
-constexpr uint32_t kMovW0_1 = 0x52800020;
+    // 晦涩之道（音符渐隐区间）：0x1633B50 原为 `bl #0x149c80c`
+    constexpr uint32_t kMovW0_1 = 0x52800020;
 
-// 扭曲之道（aff 解析流速变动）：0x1765A1C 原为 `bl #0x149c80c`
-constexpr uint32_t kMovW0_2 = 0x52800040;
+    // 扭曲之道（aff 解析流速变动）：0x1765A1C 原为 `bl #0x149c80c`
+    constexpr uint32_t kMovW0_2 = 0x52800040;
 
-// 无际之道（aff 解析对称/变换）：0x1766698 原为 `mov w26, w0`
-constexpr uint32_t kMovW26_3 = 0x5280007A;
+    // 无际之道（aff 解析对称/变换）：0x1766698 原为 `mov w26, w0`
+    constexpr uint32_t kMovW26_3 = 0x5280007A;
 
-uint32_t g_origObscure = 0;
-uint32_t g_origWarp = 0;
-uint32_t g_origBound = 0;
-int g_state[3] = {-1, -1, -1};
-bool g_inited = false;
+    uint32_t g_origObscure = 0;
+    uint32_t g_origWarp = 0;
+    uint32_t g_origBound = 0;
+    int g_state[3] = {-1, -1, -1};
+    bool g_inited = false;
 } // namespace
 
 void konzetsuApply(int index, int on)

@@ -105,6 +105,8 @@
 #define OFF_RegisterEnterName_back 0x007B38E8
 #define OFF_SideDialogLayer_open 0x016DC5D0
 #define OFF_SideDialogLayer_close 0x00F26340
+#define OFF_ProfileCard_skipSaveLoading 0x012C3B1C
+#define OFF_ProfileCard_saveOptions 0x012C39A8
 #define OFF_AccountMgmt_deleteLambda 0x01123910
 #define OFF_AboutContents_downloadsSetEnabled 0x00F82DE8
 #define OFF_TopBar_memoriesClick 0x0091A49C

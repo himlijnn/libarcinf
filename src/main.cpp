@@ -21,7 +21,7 @@ struct StaticPatch
 };
 
 static constexpr StaticPatch kStaticPatches[] = {
-    {0x016BD394, 0x52800020},            // mov w0, #1（预设槽位读取绕过登录）
+    {0x016BD394, 0x52800020}, // mov w0, #1（预设槽位读取绕过登录）
 };
 
 static void applyStaticPatches()
