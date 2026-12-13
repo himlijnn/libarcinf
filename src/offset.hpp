@@ -101,20 +101,10 @@
 #define OFF_Button_loadTextures 0x01597160
 #define OFF_ImageView_loadTexture 0x00EC4784
 #define OFF_CharacterManager_getInstance 0x015B9224
-#define OFF_CharStat_getFragStr 0x0193C0C4
-#define OFF_CharStat_getStepStr 0x00948BD8
-#define OFF_CharStat_getOverStr 0x0090E54C
-#define OFF_ExpBar_setProgress 0x00F8A31C
-#define OFF_Director_getWinSize 0x00E649F4
-#define OFF_Sprite_create 0x012ADBB4
-#define OFF_MakeFadeOut 0x01451EE8
-#define OFF_MakeDelayTime 0x0154F3F0
-#define OFF_MakeSequence 0x00CE07E4
 #define OFF_RegisterEnterName_submitOffline 0x008CA3F0
 #define OFF_RegisterEnterName_back 0x007B38E8
 #define OFF_SideDialogLayer_open 0x016DC5D0
 #define OFF_SideDialogLayer_close 0x00F26340
-#define OFF_LoadingLayer_show 0x019675F8
 #define OFF_AccountMgmt_deleteLambda 0x01123910
 #define OFF_AboutContents_downloadsSetEnabled 0x00F82DE8
 #define OFF_TopBar_memoriesClick 0x0091A49C
@@ -130,21 +120,15 @@
 #define OFF_Story_axiomBtnLight 0x011DD770
 #define OFF_Story_axiomBtnOpacity 0x011DDDD8
 #define OFF_Story_axiomBtnOpacitySkip 0x011DDDA8
-#define OFF_OnlineManager_getCurrentUser 0x011A4934
 #define OFF_OnlineManager_logout 0x00FA3F1C
 #define OFF_ResultScene_init 0x009679B4
 #define OFF_TopBar_addButton 0x00A99878
 #define OFF_Localize 0x01A8458C
 #define OFF_Character_getFrag 0x00E621D8
 #define OFF_RenderCharUI_OnlineBranch 0x01808134
-#define OFF_RenderCharUI_OfflineFlag 0x01807B0C
 #define OFF_Result_calcRewards 0x010E9CC0
 #define OFF_Reward_init 0x0102C864
-#define OFF_Director_runningScene 0xB0
 #define OFF_Widget_addClickEventListener 0x178B250
-#define OFF_Button_setTitleText 0x11A3F2C
-#define OFF_TextField_getString 0xAC5DE0
-#define OFF_TextField_setPlaceHolder 0x1849FAC
 
 /* Credits */
 
@@ -163,7 +147,6 @@
 #define OFF_AP_SKIP_ARC_CHILD 0xE099FC
 #define OFF_AP_MISS_ARC_CHILD 0xE09A88
 #define OFF_AP_HIT_FN 0x18B2904
-#define OFF_AP_MISS_HANDLER 0x18B5FFC
 #define OFF_AP_WINDOW_NOTE 0xE09AC4
 #define OFF_AP_WINDOW_ARCTAP 0xE09A74
 #define OFF_AP_WINDOW_TAP 0xE099BC
@@ -193,8 +176,6 @@
 #define OFF_OperatorNew 0x01AF3E10
 #define OFF_CharacterSelect_loadPresets 0x016BD2CC
 #define OFF_CharacterSelect_loadPresetsDone 0x016BD348
-#define OFF_CharacterSelect_presetSlotCheck 0x016BD384
-#define OFF_CharacterSelect_presetSlotRead 0x016BD39C
 #define OFF_CharacterSelect_onSelectLoadoutSlot 0x0118F4D4
 #define OFF_CharacterSelect_onAwakenToggle 0x00AD894C
 #define OFF_TopBar_hasPresets 0x017C15D8
@@ -208,7 +189,6 @@
 #define OFF_VT_SET_VISIBLE 0x150
 #define OFF_VT_ADD_CHILD_NAMED 0x200
 #define OFF_VT_GET_CHILD 0x210
-#define OFF_VT_GET_CONTENT_SIZE 0x148
 #define OFF_VT_RUN_ACTION 0x388
 #define OFF_VT_SET_OPACITY 0x470
 #define OFF_VT_SET_CASCADE_OPACITY 0x488

@@ -10,87 +10,6 @@
 #include "offset.hpp"
 #include "trampoline.hpp"
 
-#if !enableFakeOnline
-
-namespace
-{
-constexpr size_t kVtSetEnabled = 1368; // 0x558
-void *g_lastLoggedOutRoot = nullptr;
-Trampoline g_loggedOutNetworkInit;
-
-static void setNodeVisible(void *node, int vis)
-{
-    if (node)
-        gameVcall<void (*)(void *, int)>(node, OFF_VT_SET_VISIBLE, vis);
-}
-
-static void setNodeEnabled(void *node, int en)
-{
-    if (node)
-        gameVcall<void (*)(void *, int)>(node, kVtSetEnabled, en);
-}
-
-static void setLabel(void *node, const char *text)
-{
-    if (!node)
-        return;
-    withGameStr(text, [&](void *str)
-                {
-        reinterpret_cast<void (*)(void *, void *)>(g_base + OFF_LabelSetString)(node, str);
-        return true; });
-}
-
-static void *onLoggedOutNetworkInit(void *self, void *a1, void *a2, void *a3, void *a4, void *a5, void *a6, void *a7)
-{
-    typedef void *(*PFN_Init)(void *, void *, void *, void *, void *, void *, void *, void *);
-    void *ret = reinterpret_cast<PFN_Init>(g_loggedOutNetworkInit.cave)(
-        self, a1, a2, a3, a4, a5, a6, a7);
-    if (ret && g_lastLoggedOutRoot)
-        fakeOnlineSetupLoggedOutNetwork(g_lastLoggedOutRoot);
-    return ret;
-}
-} // namespace
-
-bool fakeOnlineIsOnlineMode(void) { return false; }
-void fakeOnlineLoadPresets(int out3[3]) { out3[0] = out3[1] = out3[2] = -1; }
-void fakeOnlineSavePresets(const int[3]) {}
-void fakeOnlineOnTopBarInit(void *, const void *, int, int, int, void *, int) {}
-void fakeOnlineApplyToUserCell(void *, void *) {}
-
-void fakeOnlineOnLoggedOutNetworkLoaded(void *root)
-{
-    g_lastLoggedOutRoot = root;
-}
-
-void fakeOnlineSetupLoggedOutNetwork(void *root)
-{
-    if (!root)
-        return;
-    if (void *loginBtn = childByName(root, "login_button"))
-    {
-        setNodeVisible(loginBtn, 0);
-        setNodeEnabled(loginBtn, 0);
-    }
-    if (void *regBtn = childByName(root, "register_button"))
-    {
-        setNodeVisible(regBtn, 0);
-        setNodeEnabled(regBtn, 0);
-    }
-    if (void *hint = childByName(root, "login_hint"))
-        setLabel(hint, " ");
-    if (void *warn = childByName(root, "login_hint_warning"))
-        setLabel(warn, "shhh... let's not leak our hard work");
-}
-
-void installFakeOnlineHook()
-{
-    g_loggedOutNetworkInit = installTrampoline(
-        g_base + OFF_LoggedOutNetwork_init,
-        reinterpret_cast<void *>(&onLoggedOutNetworkInit));
-}
-
-#else
-
 namespace
 {
 static constexpr char PREF_KEY_FAKE_ONLINE[] = "fakeOnline";
@@ -1143,6 +1062,7 @@ void fakeOnlineSetupLoggedOutNetwork(void *root)
 
     loadPrefs();
 
+#if enableFakeOnline
     if (void *loginBtn = childByName(root, "login_button"))
     {
         setNodeVisible(loginBtn, 1);
@@ -1156,6 +1076,25 @@ void fakeOnlineSetupLoggedOutNetwork(void *root)
         setNodeEnabled(regBtn, 1);
         bindClick(regBtn, 0, &onOpenRegisterEnterName);
     }
+#else
+    if (void *loginBtn = childByName(root, "login_button"))
+    {
+        setNodeVisible(loginBtn, 0);
+        setNodeEnabled(loginBtn, 0);
+    }
+
+    if (void *regBtn = childByName(root, "register_button"))
+    {
+        setNodeVisible(regBtn, 0);
+        setNodeEnabled(regBtn, 0);
+    }
+
+    if (void *hint = childByName(root, "login_hint"))
+        setLabel(hint, " ");
+
+    if (void *warn = childByName(root, "login_hint_warning"))
+        setLabel(warn, "shhh... let's not leak our hard work");
+#endif
 }
 
 void fakeOnlineOnLoggedOutNetworkLoaded(void *root)
@@ -1431,4 +1370,3 @@ void fakeOnlineSavePresets(const int in3[3])
     g_presetsLoaded = true;
     savePresets();
 }
-#endif // enableFakeOnline

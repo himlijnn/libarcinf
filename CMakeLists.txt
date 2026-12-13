@@ -10,7 +10,6 @@ set(CMAKE_VISIBILITY_INLINES_HIDDEN ON)
 
 add_library(arcinf SHARED
     src/main.cpp
-    src/sync.cpp
     src/settings.cpp
     src/skill.cpp
     src/video.cpp

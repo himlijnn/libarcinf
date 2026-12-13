@@ -21,9 +21,7 @@ struct StaticPatch
 };
 
 static constexpr StaticPatch kStaticPatches[] = {
-#if enableFakeOnline
     {0x016BD394, 0x52800020},            // mov w0, #1（预设槽位读取绕过登录）
-#endif
 };
 
 static void applyStaticPatches()
@@ -41,7 +39,6 @@ extern "C" __attribute__((visibility("default"))) jint JNICALL JNI_OnLoad(JavaVM
         return JNI_VERSION_1_6;
 
     applyStaticPatches();
-    startSyncAssets(vm);
     installSkillHook();
     installAudioHook();
     installVideoHook();

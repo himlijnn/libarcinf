@@ -4,7 +4,6 @@
 
 extern uintptr_t g_base;
 
-void startSyncAssets(JavaVM *vm);
 void installSkillHook();
 void installVideoHook();
 void installSettingsHook();
