@@ -1,9 +1,13 @@
 #pragma once
 
+#include <atomic>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <ctime>
 #include <dlfcn.h>
+#include <random>
 
 #include "offset.hpp"
 
@@ -193,4 +197,19 @@ __attribute__((naked)) static void callGetVisibleSize(void *out __attribute__((u
 {
     asm volatile("mov x8, x0\n"
                  "br  x1\n");
+}
+
+// 截断正态分布 N(mu, sigma^2)，截断区间 [mu - halfRange, mu + halfRange]
+inline float gameRandomTruncNormal(double mu, double sigma, double halfRange)
+{
+    if (sigma <= 0.0 || halfRange <= 0.0)
+        return static_cast<float>(mu);
+    static std::mt19937 gen(static_cast<unsigned int>(std::time(nullptr)));
+    std::normal_distribution<double> dist(mu, sigma);
+    double val;
+    do
+    {
+        val = dist(gen);
+    } while (val < mu - halfRange || val > mu + halfRange);
+    return static_cast<float>(val);
 }

@@ -123,7 +123,17 @@
 #define OFF_Story_axiomBtnOpacity 0x011DDDD8
 #define OFF_Story_axiomBtnOpacitySkip 0x011DDDA8
 #define OFF_OnlineManager_logout 0x00FA3F1C
-#define OFF_ResultScene_init 0x009679B4
+#define OFF_OnlineManager_fetchScores 0x00D77CD8
+#define OFF_GameResult_create 0x01AB8D6C
+#define OFF_RankingLayer_setSong 0x00872C68
+#define OFF_RankingLayer_onTabClicked 0x011B4F64
+#define OFF_ResultScene_init 0x010D4188
+#define OFF_ResultScene_showSending 0x00EC5E10
+#define OFF_Layer_ctor 0x019323B4
+#define OFF_LoadingLayer_vtablePtr 0x01C20EF8
+#define OFF_LoadingLayer_show 0x019675F8
+#define OFF_LoadingLayer_close 0x01971758
+#define OFF_Ref_autorelease 0x018FFBF8
 #define OFF_TopBar_addButton 0x00A99878
 #define OFF_Localize 0x01A8458C
 #define OFF_Character_getFrag 0x00E621D8
@@ -167,6 +177,12 @@
 #define OFF_LabelSetString 0x15187A0        // Label setString(node, std::string*)
 #define OFF_LabelSetColor 0x148F23C         // setColor(node, Color4B*, flag)
 #define OFF_MakeFadeIn 0x17591FC            // FadeIn(float sec)：目标 opacity 写死 255
+#define OFF_MakeFadeOut 0x1451EE8           // FadeOut(float sec)
+#define OFF_MakeDelayTime 0x1128758         // DelayTime(float sec)
+#define OFF_MakeRemoveSelf 0x12BFCFC        // RemoveSelf(bool cleanup)
+#define OFF_MakeCallFunc 0x17D6498          // CallFunc::create(const std::function<void()>&)
+#define OFF_SequenceCreate 0x935144         // Sequence::create(FiniteTimeAction*, ...)
+#define OFF_Node_stopAllActions 0x10CC6A0   // Node::stopAllActions()
 #define OFF_MakeMoveBy 0x9D5948             // MoveBy::create(const Vec2*, float)
 #define OFF_WrapAction 0x12AB874            // 动作包装（把 MoveBy 包成可参与 Spawn）
 #define OFF_SpawnCreate 0xCE07E4            // Spawn::create(FiniteTimeAction*, ...)
@@ -922,10 +938,16 @@ inline constexpr int g_char_num = (int)(sizeof(g_char_info) / sizeof(g_char_info
 /* 伪在线可配置常量 */
 
 #define FAKE_STAMINA_STR "12"
-#define FAKE_MEMORIES_COUNT "0"
+#define FAKE_MEMORIES_STR "0"
 #define FAKE_USER_CODE "000000000"
 #define FAKE_USER_ID 100000u                    // usually useless
 #define FAKE_OFFLINE_EMAIL "contact@lowiro.com" // usually useless
+#define FAKE_SENDING_DELAY_MU 2
+#define FAKE_SENDING_DELAY_SIGMA 0.7
+#define FAKE_SENDING_DELAY_HALF_RANGE 0.5
+#define FAKE_SYNC_LOADING_MU 2
+#define FAKE_SYNC_LOADING_SIGMA 1
+#define FAKE_SYNC_LOADING_HALF_RANGE 0.5
 
 inline constexpr const char *g_all_banner_names[] = {
     "course_banner_1",

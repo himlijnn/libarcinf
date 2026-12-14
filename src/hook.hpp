@@ -16,6 +16,20 @@ void installFakeOnlineHook();
 int potentialCountBeyondScores(void);
 int potentialGetX1000(void);
 
+struct SongBestScore
+{
+    int score;
+    int shinyPure;
+    int pure;
+    int far;
+    int lost;
+    int health;
+    int modifier;
+    int64_t date;
+    int clearType;
+};
+bool potentialGetSongBestScore(const char *songId, int difficulty, SongBestScore &out);
+
 // 存档读写由 settings.cpp 实现，其它模块只读内存
 
 namespace getPrefs

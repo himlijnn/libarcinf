@@ -34,6 +34,7 @@ set(ARCINF_CXX_FLAGS
     -fno-asynchronous-unwind-tables
     -ffunction-sections
     -fdata-sections
+    -fno-threadsafe-statics
 )
 set(ARCINF_LINKER_FLAGS
     -Wl,-s

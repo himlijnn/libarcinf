@@ -32,6 +32,7 @@ namespace
     void *g_lastTopBar = nullptr;
     void *g_lastUserRoot = nullptr;
     void *g_lastLoggedOutRoot = nullptr;
+    void *g_lastResultScene = nullptr;
 
     bool g_offlineRegisterFlow = false;
     bool g_skipNextSideDialogAnim = false;
@@ -62,6 +63,9 @@ namespace
     Trampoline g_topBarOnPresetSlotClick;
     Trampoline g_topBarSelectPresetChar;
     Trampoline g_onlineManagerLogout;
+    Trampoline g_onlineManagerFetchScores;
+    Trampoline g_rankingLayerSetSong;
+    Trampoline g_rankingLayerOnTabClicked;
     Trampoline g_accountMgmtDelete;
     Trampoline g_aboutDownloads;
     Trampoline g_topBarMemoriesClick;
@@ -859,7 +863,7 @@ namespace
                     setNodeVisible(childByName(root, "statusBg"), 0);
                     setNodeVisible(childByName(root, "statusLabel"), 0);
                     if (void *memLabel = childByName(root, "memoriesCountLabel"))
-                        setLabel(memLabel, FAKE_MEMORIES_COUNT);
+                        setLabel(memLabel, FAKE_MEMORIES_STR);
                 }
                 else
                 {
@@ -881,7 +885,7 @@ namespace
             if (root)
             {
                 if (void *memLabel = childByName(root, "memoriesCountLabel"))
-                    setLabel(memLabel, isFakeOnline() ? FAKE_MEMORIES_COUNT : "-");
+                    setLabel(memLabel, isFakeOnline() ? FAKE_MEMORIES_STR : "-");
             }
         }
     }
@@ -932,6 +936,20 @@ namespace
         nullptr,
     };
 
+    static void playClickSound()
+    {
+        auto *got = *reinterpret_cast<void ***>(g_base + 0x1C20CB0);
+        if (got && *got)
+        {
+            void *audioMgr = *reinterpret_cast<void **>(static_cast<char *>(*got) + 0x10);
+            if (audioMgr)
+            {
+                reinterpret_cast<void (*)(void *, int, int, int, int)>(
+                    g_base + OFF_Audio_playEffect)(audioMgr, 0xD, 1, 0, 0);
+            }
+        }
+    }
+
     static void onTopBarMemoriesClick(void *fnObj, void *senderRef, const int *touchType)
     {
         if (isFakeOnline() && fnObj && touchType && *touchType == 2)
@@ -939,16 +957,7 @@ namespace
             if (reinterpret_cast<int (*)()>(g_base + OFF_IsAnyDialogOpen)())
                 return;
 
-            auto *got = *reinterpret_cast<void ***>(g_base + 0x1C20CB0);
-            if (got && *got)
-            {
-                void *audioMgr = *reinterpret_cast<void **>(static_cast<char *>(*got) + 0x10);
-                if (audioMgr)
-                {
-                    reinterpret_cast<void (*)(void *, int, int, int, int)>(
-                        g_base + OFF_Audio_playEffect)(audioMgr, 0xD, 1, 0, 0);
-                }
-            }
+            playClickSound();
 
             void *topBar = *reinterpret_cast<void *const *>(static_cast<const char *>(fnObj) + 0x08);
             if (topBar)
@@ -1130,11 +1139,131 @@ void fakeOnlineOnLoggedOutNetworkLoaded(void *root)
     g_lastLoggedOutRoot = root;
 }
 
+struct SyncFinishFuncImpl
+{
+    void *const *vtable;
+    void *loading;
+    void *btn;
+    void *btnLabel;
+};
+
+struct SyncFinishFunction
+{
+    SyncFinishFuncImpl impl;
+    void *bound;
+    uint64_t tail;
+};
+
+static void syncFinishNoop(void *) {}
+static void syncFinishDestroyDealloc(void *self) { gameOperatorDelete(self); }
+static void syncFinishCloneInto(const void *src, void *dst) { memcpy(dst, src, sizeof(SyncFinishFuncImpl)); }
+static void *syncFinishCloneAlloc(const void *src)
+{
+    void *dst = profileOpNew(sizeof(SyncFinishFuncImpl));
+    if (dst)
+        memcpy(dst, src, sizeof(SyncFinishFuncImpl));
+    return dst;
+}
+
+static void applySyncDisabledVisual(void *btn, void *btnLabel)
+{
+    if (btn)
+    {
+        setNodeEnabled(btn, 0);
+        gameVcall<void (*)(void *, int)>(btn, OFF_VT_SET_OPACITY, 0xBE);
+    }
+    if (btnLabel)
+    {
+        uint8_t color[4] = {0x83, 0x83, 0x83, 0xCC};
+        reinterpret_cast<void (*)(void *, const uint8_t *, int)>(
+            g_base + OFF_LabelSetColor)(btnLabel, color, 1);
+    }
+}
+
+static void syncFinishInvoke(void *self)
+{
+    auto *f = static_cast<SyncFinishFuncImpl *>(self);
+    if (!f)
+        return;
+    if (f->loading)
+        reinterpret_cast<void (*)(void *)>(g_base + OFF_LoadingLayer_close)(f->loading);
+    applySyncDisabledVisual(f->btn, f->btnLabel);
+}
+
 static void syncClickDisable(void *self, void *, void *)
 {
+    playClickSound();
     auto *f = static_cast<ClickFuncImpl *>(self);
-    if (f && f->pad)
-        setNodeEnabled(reinterpret_cast<void *>(static_cast<uintptr_t>(f->pad)), 0);
+    if (!f)
+        return;
+    void *btn = reinterpret_cast<void *>(f->fn);
+    void *btnLabel = reinterpret_cast<void *>(static_cast<uintptr_t>(f->pad));
+    if (btn)
+        setNodeEnabled(btn, 0);
+
+    void *loading = nullptr;
+    if (g_lastResultScene)
+    {
+        loading = profileOpNew(0x320);
+        if (loading)
+        {
+            memset(loading, 0, 0x320);
+            reinterpret_cast<void (*)(void *)>(g_base + OFF_Layer_ctor)(loading);
+            *reinterpret_cast<uintptr_t *>(static_cast<char *>(loading) + 0x2F0) = 0;
+            uintptr_t vt = *reinterpret_cast<uintptr_t *>(g_base + OFF_LoadingLayer_vtablePtr);
+            auto initFn = *reinterpret_cast<bool (**)(void *)>(vt + 0x4E8);
+            *reinterpret_cast<uintptr_t *>(loading) = vt + 0x10;
+            if (initFn && initFn(loading))
+            {
+                reinterpret_cast<void *(*)(void *)>(g_base + OFF_Ref_autorelease)(loading);
+            }
+            else
+            {
+                gameVcall<void (*)(void *)>(loading, 0x08);
+                loading = nullptr;
+            }
+        }
+    }
+
+    if (loading && g_lastResultScene)
+    {
+        gameVcall<void (*)(void *, void *, int)>(g_lastResultScene, 0x1F0, loading, 0x7FFFFFFF);
+        reinterpret_cast<void (*)(void *)>(g_base + OFF_LoadingLayer_show)(loading);
+
+        static void *const kSyncFinishVt[12] = {
+            reinterpret_cast<void *>(&syncFinishNoop),
+            reinterpret_cast<void *>(&syncFinishNoop),
+            reinterpret_cast<void *>(&syncFinishCloneAlloc),
+            reinterpret_cast<void *>(&syncFinishCloneInto),
+            reinterpret_cast<void *>(&syncFinishNoop),
+            reinterpret_cast<void *>(&syncFinishDestroyDealloc),
+            reinterpret_cast<void *>(&syncFinishInvoke),
+            nullptr,
+            nullptr,
+            nullptr,
+            nullptr,
+            nullptr,
+        };
+        SyncFinishFunction finishFn{};
+        finishFn.impl.vtable = kSyncFinishVt;
+        finishFn.impl.loading = loading;
+        finishFn.impl.btn = btn;
+        finishFn.impl.btnLabel = btnLabel;
+        finishFn.bound = &finishFn.impl;
+
+        void *delay = reinterpret_cast<void *(*)(float)>(g_base + OFF_MakeDelayTime)(
+            gameRandomTruncNormal(FAKE_SYNC_LOADING_MU, FAKE_SYNC_LOADING_SIGMA, FAKE_SYNC_LOADING_HALF_RANGE));
+        void *cb = reinterpret_cast<void *(*)(const void *)>(g_base + OFF_MakeCallFunc)(&finishFn);
+        void *seq = reinterpret_cast<void *(*)(void *, ...)>(g_base + OFF_SequenceCreate)(delay, cb, nullptr);
+        if (seq)
+        {
+            gameVcall<void (*)(void *, void *)>(g_lastResultScene, OFF_VT_RUN_ACTION, seq);
+            return;
+        }
+        reinterpret_cast<void (*)(void *)>(g_base + OFF_LoadingLayer_close)(loading);
+    }
+
+    applySyncDisabledVisual(btn, btnLabel);
 }
 
 void fakeOnlineOnTopBarInit(void *topBar, const void *title, int a2, int a3, int a4, void *delegate, int a6)
@@ -1154,10 +1283,14 @@ void fakeOnlineOnTopBarInit(void *topBar, const void *title, int a2, int a3, int
         return;
 
     void *btn = nullptr;
+    void *btnLabel = nullptr;
     if (void *topRoot = *reinterpret_cast<void *const *>(reinterpret_cast<uintptr_t>(topBar) + 0x2B8))
     {
         if (void *lbc = childByName(topRoot, "leftButtonContainer"))
+        {
             btn = childByName(lbc, "leftButton");
+            btnLabel = childByName(lbc, "leftButtonLabel");
+        }
     }
 
     LocalizedGameStr syncText = gameLocalize("Sync");
@@ -1178,8 +1311,8 @@ void fakeOnlineOnTopBarInit(void *topBar, const void *title, int a2, int a3, int
     ClickFunction noopFn{};
     noopFn.impl.vtable = kNoopVt;
     noopFn.impl.tag = 0;
-    noopFn.impl.fn = nullptr;
-    noopFn.impl.pad = reinterpret_cast<uint64_t>(btn);
+    noopFn.impl.fn = reinterpret_cast<void (*)(int, void *)>(btn);
+    noopFn.impl.pad = reinterpret_cast<uint64_t>(btnLabel);
     noopFn.bound = &noopFn.impl;
 
     withGameStr("layouts/1080/topbar/top_button_settings.png", [&](void *bgStr)
@@ -1201,7 +1334,128 @@ static bool onResultSceneInit(void *self)
 {
     if (isFakeOnline())
         skillApplyActiveCharStats();
-    return reinterpret_cast<bool (*)(void *)>(g_resultSceneInit.cave)(self);
+    bool ok = reinterpret_cast<bool (*)(void *)>(g_resultSceneInit.cave)(self);
+    if (ok)
+        g_lastResultScene = self;
+    if (ok && isFakeOnline())
+    {
+        reinterpret_cast<void (*)(void *)>(g_base + OFF_ResultScene_showSending)(self);
+        void **sendingSlot = reinterpret_cast<void **>(static_cast<char *>(self) + 0x3D8);
+        if (void *sendingNode = *sendingSlot)
+        {
+            void *delay = reinterpret_cast<void *(*)(float)>(g_base + OFF_MakeDelayTime)(
+                0.7f + gameRandomTruncNormal(FAKE_SENDING_DELAY_MU, FAKE_SENDING_DELAY_SIGMA, FAKE_SENDING_DELAY_HALF_RANGE));
+            void *fadeOut = reinterpret_cast<void *(*)(float)>(g_base + OFF_MakeFadeOut)(0.7f);
+            void *removeSelf = reinterpret_cast<void *(*)(int)>(g_base + OFF_MakeRemoveSelf)(1);
+            void *seq = reinterpret_cast<void *(*)(void *, ...)>(g_base + OFF_SequenceCreate)(
+                delay, fadeOut, removeSelf, nullptr);
+            if (seq)
+                gameVcall<void (*)(void *, void *)>(sendingNode, OFF_VT_RUN_ACTION, seq);
+            *sendingSlot = nullptr;
+        }
+    }
+    return ok;
+}
+
+static int64_t onOnlineManagerFetchScores(
+    void *self, const GameStr *songId, int diff, int fetchType, const void *cbFn, int a5)
+{
+    static int64_t s_fakeReqId = 1;
+    loadPrefs();
+    if (isFakeOnline() && cbFn)
+    {
+        prepareFakeOnlineUser();
+        syncFakeUserCharacter(nullptr);
+        const char *sid = songId ? gameStrText(songId) : "";
+        SongBestScore best{};
+        void *gr = nullptr;
+        if (sid && sid[0] && potentialGetSongBestScore(sid, diff, best))
+        {
+            typedef void *(*PFN_GameResultCreate)(
+                int, int, int, int, int, int, int, int, float,
+                int64_t, const GameStr *, int, int,
+                void *, void *, uint8_t, int64_t, uint8_t, uint8_t, void *);
+            gr = reinterpret_cast<PFN_GameResultCreate>(g_base + OFF_GameResult_create)(
+                best.score, best.shinyPure, best.pure, best.far, best.lost,
+                0, best.modifier, best.clearType, static_cast<float>(best.health),
+                best.date, songId, diff, 0,
+                g_fakeUser, nullptr, 0, -1, 0, 0, nullptr);
+            if (gr)
+                *reinterpret_cast<int *>(static_cast<char *>(gr) + 0xE0) = 1;
+        }
+
+        void *vec[3] = {nullptr, nullptr, nullptr};
+        if (gr)
+        {
+            reinterpret_cast<void (*)(void *)>(g_base + OFF_RefAdd)(gr);
+            void **buf = static_cast<void **>(profileOpNew(sizeof(void *)));
+            if (buf)
+            {
+                buf[0] = gr;
+                vec[0] = buf;
+                vec[1] = buf + 1;
+                vec[2] = buf + 1;
+            }
+        }
+
+        bool ok = true;
+        uint8_t err[32] = {};
+        void *bound = *reinterpret_cast<void *const *>(static_cast<const char *>(cbFn) + 0x20);
+        if (bound)
+        {
+            void *const *vt = *reinterpret_cast<void *const *const *>(bound);
+            auto invoke = reinterpret_cast<void (*)(void *, const bool *, const void *, void *)>(vt[6]);
+            if (invoke)
+                invoke(bound, &ok, err, vec);
+        }
+        if (vec[0])
+            gameOperatorDelete(vec[0]);
+        return s_fakeReqId++;
+    }
+    return reinterpret_cast<int64_t (*)(void *, const GameStr *, int, int, const void *, int)>(
+        g_onlineManagerFetchScores.cave)(self, songId, diff, fetchType, cbFn, a5);
+}
+
+static uintptr_t onRankingLayerSetSong(
+    void *self, uintptr_t a1, uintptr_t a2, uintptr_t a3,
+    uintptr_t a4, uintptr_t a5, uintptr_t a6, uintptr_t a7)
+{
+    loadPrefs();
+    void **userSlot = onlineUserSlot();
+    void *origUser = userSlot ? *userSlot : nullptr;
+    bool swapped = false;
+    if (userSlot && isFakeOnline())
+    {
+        prepareFakeOnlineUser();
+        syncFakeUserCharacter(origUser);
+        *userSlot = g_fakeUser;
+        swapped = true;
+    }
+    typedef uintptr_t (*PFN_SetSong)(
+        void *, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t);
+    uintptr_t ret = reinterpret_cast<PFN_SetSong>(g_rankingLayerSetSong.cave)(
+        self, a1, a2, a3, a4, a5, a6, a7);
+    if (swapped)
+        *userSlot = origUser;
+    return ret;
+}
+
+static void onRankingLayerOnTabClicked(void *fnObj)
+{
+    loadPrefs();
+    void **userSlot = onlineUserSlot();
+    void *origUser = userSlot ? *userSlot : nullptr;
+    bool swapped = false;
+    if (userSlot && isFakeOnline())
+    {
+        prepareFakeOnlineUser();
+        syncFakeUserCharacter(origUser);
+        *userSlot = g_fakeUser;
+        swapped = true;
+    }
+    reinterpret_cast<void (*)(void *)>(g_rankingLayerOnTabClicked.cave)(fnObj);
+    if (swapped)
+        *userSlot = origUser;
 }
 
 static void *onLoggedOutNetworkInit(void *self, void *a1, void *a2, void *a3, void *a4, void *a5, void *a6, void *a7)
@@ -1389,6 +1643,15 @@ void installFakeOnlineHook()
                                          return;
                                      reinterpret_cast<void (*)(void *)>(g_onlineManagerLogout.cave)(self);
                                  }));
+    g_onlineManagerFetchScores = installTrampoline(
+        g_base + OFF_OnlineManager_fetchScores,
+        reinterpret_cast<void *>(&onOnlineManagerFetchScores));
+    g_rankingLayerSetSong = installTrampoline(
+        g_base + OFF_RankingLayer_setSong,
+        reinterpret_cast<void *>(&onRankingLayerSetSong));
+    g_rankingLayerOnTabClicked = installTrampoline(
+        g_base + OFF_RankingLayer_onTabClicked,
+        reinterpret_cast<void *>(&onRankingLayerOnTabClicked));
 }
 
 void fakeOnlineLoadPresets(int out3[3])

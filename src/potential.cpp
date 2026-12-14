@@ -84,7 +84,10 @@ namespace
         int (*finalize)(void *) = nullptr;
         int (*close)(void *) = nullptr;
         int (*column_int)(void *, int) = nullptr;
+        int64_t (*column_int64)(void *, int) = nullptr;
         const unsigned char *(*column_text)(void *, int) = nullptr;
+        int (*bind_int)(void *, int, int) = nullptr;
+        int (*bind_text)(void *, int, const char *, int, void (*)(void *)) = nullptr;
         bool ok = false;
     };
 
@@ -113,7 +116,10 @@ namespace
         ARC_LOAD_SQLITE(finalize, "sqlite3_finalize");
         ARC_LOAD_SQLITE(close, "sqlite3_close");
         ARC_LOAD_SQLITE(column_int, "sqlite3_column_int");
+        ARC_LOAD_SQLITE(column_int64, "sqlite3_column_int64");
         ARC_LOAD_SQLITE(column_text, "sqlite3_column_text");
+        ARC_LOAD_SQLITE(bind_int, "sqlite3_bind_int");
+        ARC_LOAD_SQLITE(bind_text, "sqlite3_bind_text");
 
 #undef ARC_LOAD_SQLITE
 
@@ -841,6 +847,53 @@ int potentialGetX1000(void)
         return -1;
     const int v = pttGetX1000();
     return (v == -2) ? -1 : v;
+}
+
+bool potentialGetSongBestScore(const char *songId, int difficulty, SongBestScore &out)
+{
+    if (!songId || songId[0] == 0 || !loadSqlite())
+        return false;
+
+    void *db = nullptr;
+    if (g_sqlite.open_v2(st3Path(), &db, kSqliteOpenReadOnly, nullptr) != kSqliteOk || !db)
+    {
+        if (db)
+            g_sqlite.close(db);
+        return false;
+    }
+
+    static const char kSql[] =
+        "SELECT s.score, s.shinyPerfectCount, s.perfectCount, s.nearCount, s.missCount,"
+        " s.health, s.modifier, s.date, IFNULL(c.clearType, 0)"
+        " FROM scores s"
+        " LEFT JOIN cleartypes c"
+        " ON c.songId = s.songId AND c.songDifficulty = s.songDifficulty"
+        " WHERE s.songId = ?1 AND s.songDifficulty = ?2"
+        " ORDER BY s.score DESC LIMIT 1";
+
+    void *stmt = nullptr;
+    bool found = false;
+    if (g_sqlite.prepare_v2(db, kSql, -1, &stmt, nullptr) == kSqliteOk && stmt)
+    {
+        g_sqlite.bind_text(stmt, 1, songId, -1, nullptr);
+        g_sqlite.bind_int(stmt, 2, difficulty);
+        if (g_sqlite.step(stmt) == kSqliteRow)
+        {
+            out.score = g_sqlite.column_int(stmt, 0);
+            out.shinyPure = g_sqlite.column_int(stmt, 1);
+            out.pure = g_sqlite.column_int(stmt, 2);
+            out.far = g_sqlite.column_int(stmt, 3);
+            out.lost = g_sqlite.column_int(stmt, 4);
+            out.health = g_sqlite.column_int(stmt, 5);
+            out.modifier = g_sqlite.column_int(stmt, 6);
+            out.date = g_sqlite.column_int64(stmt, 7);
+            out.clearType = g_sqlite.column_int(stmt, 8);
+            found = true;
+        }
+        g_sqlite.finalize(stmt);
+    }
+    g_sqlite.close(db);
+    return found;
 }
 
 void installPotentialHook()
