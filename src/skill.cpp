@@ -117,6 +117,33 @@ static void rebuildSkill(int64_t obj, int cid)
         *reinterpret_cast<void **>(obj + 208) = nullptr;
 }
 
+static bool isCharUnlocked(int cid)
+{
+    if (cid < 0)
+        return false;
+    void *cm = reinterpret_cast<void *(*)()>(g_base + OFF_CharacterManager_getInstance)();
+    if (!cm)
+        return false;
+    const int *begin = *reinterpret_cast<const int *const *>(cm);
+    const int *end = *reinterpret_cast<const int *const *>(static_cast<const char *>(cm) + 0x08);
+    if (!begin || !end || begin > end)
+        return false;
+    for (const int *it = begin; it != end; ++it)
+    {
+        if (*it == cid)
+            return true;
+    }
+    return false;
+}
+
+static bool isSkillSealed()
+{
+    auto *gmPtr = *reinterpret_cast<void ***>(g_base + OFF_GameManager_ptr);
+    void *gm = gmPtr ? *gmPtr : nullptr;
+    void *sub = gm ? *reinterpret_cast<void **>(static_cast<char *>(gm) + 0x78) : nullptr;
+    return sub && (*reinterpret_cast<const uint8_t *>(static_cast<const char *>(sub) + 0xC) != 0);
+}
+
 static void setNodeVisible(int64_t node_addr_field, bool vis)
 {
     void *node = *(void **)(node_addr_field);
@@ -423,6 +450,12 @@ int64_t onRenderCharUI(int64_t a1)
             setLabelColor3B(a1 + 0x550, kAwakenedLvColor);
         }
     }
+    if (a1 && (!isCharUnlocked(cid) || isSkillSealed()))
+    {
+        setNodeVisible(a1 + 0x5C0, false);
+        setNodeVisible(a1 + 0x5C8, false);
+        setNodeVisible(a1 + 0x5D0, false);
+    }
     return ret;
 }
 
@@ -492,6 +525,12 @@ int64_t onRefreshCharState(int64_t a1, char a2)
     if (isAwakenBtn)
         g_RenderCharUI(a1);
 
+    if (a1 && (!isCharUnlocked(cid) || isSkillSealed()))
+    {
+        setNodeVisible(a1 + 0x5C0, false);
+        setNodeVisible(a1 + 0x5C8, false);
+        setNodeVisible(a1 + 0x5D0, false);
+    }
     return ret;
 }
 
