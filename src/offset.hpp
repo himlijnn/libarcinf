@@ -85,6 +85,7 @@
 #define OFF_LoggedOutNetwork_init 0x1088078
 #define OFF_LoggedInNetwork_init 0x0087C23C
 #define OFF_LoggedInNetwork_logout 0x010FDA34
+#define OFF_OnlineManager_getMaxFriends 0x0080F8D8
 #define OFF_ProfileCardLayer_init 0x00FF4718
 #define OFF_ProfileCardLayer_openBannerSelect 0x0096BB14
 #define OFF_ProfileCardLayer_onBannerSelected 0x008E4A00
@@ -127,6 +128,10 @@
 #define OFF_GameResult_create 0x01AB8D6C
 #define OFF_RankingLayer_setSong 0x00872C68
 #define OFF_RankingLayer_onTabClicked 0x011B4F64
+#define OFF_Anomaly_Tempestissimo_update 0x017DBF74
+#define OFF_Anomaly_Singularity_init 0x01605330
+#define OFF_Anomaly_GrievousLady_update 0x00CB77B0
+#define OFF_Anomaly_FractureRay_update 0x00E84140
 #define OFF_ResultScene_init 0x010D4188
 #define OFF_ResultScene_showSending 0x00EC5E10
 #define OFF_Layer_ctor 0x019323B4
@@ -191,11 +196,27 @@
 #define OFF_UserCellAnimateRating 0x1356220 // UserCell::animateRatingUpdate(int)：淡出 → 重跑 setupRating → 淡入
 
 /* 角色预设 (Loadout / Presets) */
+#define OFF_GameManager_ptr 0x01C20CB0
+#define OFF_OnlineManager_isLoggedIn 0x0107803C
+#define OFF_CharacterManager_saveSelected 0x00F93F3C
+#define OFF_CharacterManager_getAvatarCharId 0x014ACA2C
+#define OFF_CharacterSelect_onSelectAvatarSlot 0x016A92A8
 #define OFF_OperatorNew 0x01AF3E10
+#define OFF_OperatorDelete 0x01AF3E30
 #define OFF_CharacterSelect_loadPresets 0x016BD2CC
 #define OFF_CharacterSelect_loadPresetsDone 0x016BD348
+#define OFF_CharacterSelect_presetCheck 0x016BD390
+#define OFF_CharacterSelect_presetCheckDone 0x016BD3A0
+#define OFF_CharacterSelect_presetCheckEmpty 0x016BD3B8
 #define OFF_CharacterSelect_onSelectLoadoutSlot 0x0118F4D4
 #define OFF_CharacterSelect_onAwakenToggle 0x00AD894C
+#define OFF_CharacterSelect_exitSkipSealLoading 0x017DA7B8
+#define OFF_CharacterSelect_borderCheck1 0x0107993C
+#define OFF_CharacterSelect_borderCheck1Max 0x0107994C
+#define OFF_CharacterSelect_borderCheck1Normal 0x01079B48
+#define OFF_CharacterSelect_borderCheck2 0x01079C8C
+#define OFF_CharacterSelect_borderCheck2Max 0x01079C9C
+#define OFF_CharacterSelect_borderCheck2Normal 0x01079D4C
 #define OFF_TopBar_hasPresets 0x017C15D8
 #define OFF_TopBar_openPresetsDrawer 0x013B7C18
 #define OFF_TopBar_onPresetSlotClick 0x015AB960
@@ -948,6 +969,7 @@ inline constexpr int g_char_num = (int)(sizeof(g_char_info) / sizeof(g_char_info
 #define FAKE_SYNC_LOADING_MU 2
 #define FAKE_SYNC_LOADING_SIGMA 1
 #define FAKE_SYNC_LOADING_HALF_RANGE 0.5
+#define FAKE_MAX_FRIENDS 30
 
 inline constexpr const char *g_all_banner_names[] = {
     "course_banner_1",

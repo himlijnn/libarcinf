@@ -16,6 +16,7 @@ namespace
     static constexpr char PREF_KEY_OFFLINE_USERNAME[] = "fakeUsername";
     static constexpr char PREF_KEY_OFFLINE_BANNER[] = "fakeBanner";
     static constexpr char PREF_KEY_OFFLINE_PRESETS[] = "fakeCharPresets";
+    static constexpr char PREF_KEY_OFFLINE_AVATAR[] = "fakeAvatarChar";
     static constexpr char PREF_KEY_PROFILE_VISIBILITY[] = "fakeProfileVisibility";
     static constexpr char PREF_KEY_PROFILE_SHOW_PTT[] = "fakeProfilePotential";
     constexpr size_t kVtSetEnabled = 1368; // 0x558
@@ -120,6 +121,28 @@ namespace
         char buf[64];
         snprintf(buf, sizeof(buf), "%d,%d,%d", g_presets[0], g_presets[1], g_presets[2]);
         gameSetString(PREF_KEY_OFFLINE_PRESETS, buf);
+    }
+
+    int g_avatarId = -1;
+    bool g_avatarLoaded = false;
+
+    static void loadAvatar()
+    {
+        if (g_avatarLoaded)
+            return;
+        char buf[32] = {0};
+        gameGetString(PREF_KEY_OFFLINE_AVATAR, "-1", buf, sizeof(buf));
+        int v = -1;
+        if (sscanf(buf, "%d", &v) == 1)
+            g_avatarId = v;
+        g_avatarLoaded = true;
+    }
+
+    static void saveAvatar()
+    {
+        char buf[32];
+        snprintf(buf, sizeof(buf), "%d", g_avatarId);
+        gameSetString(PREF_KEY_OFFLINE_AVATAR, buf);
     }
 
     // 兼容 libc++ std::__ndk1::function<void(Ref*, Widget::TouchEventType)>（0x30 字节 SBO）
@@ -405,7 +428,7 @@ namespace
 
     static void **onlineSubSlot(size_t offset)
     {
-        auto *got = *reinterpret_cast<void ***>(g_base + 0x1C20CB0);
+        auto *got = *reinterpret_cast<void ***>(g_base + OFF_GameManager_ptr);
         if (!got || !*got)
             return nullptr;
         auto *sub = *reinterpret_cast<void **>(static_cast<char *>(*got) + 0x80);
@@ -497,16 +520,35 @@ namespace
             return;
         }
 
-        auto getCm = reinterpret_cast<void *(*)()>(g_base + 0x15B9224);
+        auto getCm = reinterpret_cast<void *(*)()>(g_base + OFF_CharacterManager_getInstance);
         if (void *cm = getCm ? getCm() : nullptr)
         {
-            void *curChar = *reinterpret_cast<void *const *>(static_cast<const char *>(cm) + 0x58);
-            if (!curChar)
-                curChar = *reinterpret_cast<void *const *>(static_cast<const char *>(cm) + 0x68);
-            if (curChar)
+            void *targetChar = nullptr;
+            int avatarId = fakeOnlineLoadAvatar();
+            if (avatarId >= 0)
             {
+                void **begin = *reinterpret_cast<void ***>(static_cast<char *>(cm) + 0x18);
+                void **end = *reinterpret_cast<void ***>(static_cast<char *>(cm) + 0x20);
+                for (void **it = begin; it && end && it != end; ++it)
+                {
+                    if (*it && *reinterpret_cast<const int *>(static_cast<const char *>(*it) + 0xC) == avatarId)
+                    {
+                        targetChar = *it;
+                        break;
+                    }
+                }
+            }
+            if (!targetChar)
+                targetChar = *reinterpret_cast<void *const *>(static_cast<const char *>(cm) + 0x58);
+            if (!targetChar)
+                targetChar = *reinterpret_cast<void *const *>(static_cast<const char *>(cm) + 0x68);
+            if (targetChar)
+            {
+                const auto *chBytes = static_cast<const uint8_t *>(targetChar);
                 *reinterpret_cast<int *>(g_fakeUser + 0x40) =
-                    *reinterpret_cast<const int *>(static_cast<const char *>(curChar) + 0xC);
+                    *reinterpret_cast<const int *>(chBytes + 0xC);
+                g_fakeUser[0xB8] = chBytes[0xC9];
+                g_fakeUser[0xB9] = chBytes[0xCA];
             }
         }
     }
@@ -573,7 +615,7 @@ namespace
                 *acctSlot = g_fakeAccount;
                 swappedAcct = true;
             }
-            auto *got = *reinterpret_cast<void ***>(g_base + 0x1C20CB0);
+            auto *got = *reinterpret_cast<void ***>(g_base + OFF_GameManager_ptr);
             void *acctMgr = (got && *got) ? *reinterpret_cast<void **>(static_cast<char *>(*got) + 0x70) : nullptr;
             if (acctMgr)
             {
@@ -631,6 +673,8 @@ namespace
             g_presets[1] = -1;
             g_presets[2] = -1;
             g_presetsLoaded = true;
+            g_avatarId = -1;
+            g_avatarLoaded = true;
             g_fakeOnline = false;
             g_profileVisibility = false;
             g_profileShowPtt = true;
@@ -639,6 +683,7 @@ namespace
             gameSetString(PREF_KEY_OFFLINE_USERNAME, "");
             gameSetString(PREF_KEY_OFFLINE_BANNER, "");
             gameSetString(PREF_KEY_OFFLINE_PRESETS, "");
+            gameSetString(PREF_KEY_OFFLINE_AVATAR, "");
             gameSetBool(PREF_KEY_PROFILE_VISIBILITY, 0);
             gameSetBool(PREF_KEY_PROFILE_SHOW_PTT, 1);
             skillSyncChar101Username("");
@@ -938,7 +983,7 @@ namespace
 
     static void playClickSound()
     {
-        auto *got = *reinterpret_cast<void ***>(g_base + 0x1C20CB0);
+        auto *got = *reinterpret_cast<void ***>(g_base + OFF_GameManager_ptr);
         if (got && *got)
         {
             void *audioMgr = *reinterpret_cast<void **>(static_cast<char *>(*got) + 0x10);
@@ -1266,6 +1311,14 @@ static void syncClickDisable(void *self, void *, void *)
     applySyncDisabledVisual(btn, btnLabel);
 }
 
+static int onOnlineManagerGetMaxFriends()
+{
+    if (isFakeOnline())
+        return FAKE_MAX_FRIENDS;
+    void **slot = onlineSubSlot(0x130);
+    return slot ? *reinterpret_cast<const int *>(slot) : FAKE_MAX_FRIENDS;
+}
+
 void fakeOnlineOnTopBarInit(void *topBar, const void *title, int a2, int a3, int a4, void *delegate, int a6)
 {
     loadPrefs();
@@ -1337,7 +1390,7 @@ static bool onResultSceneInit(void *self)
     bool ok = reinterpret_cast<bool (*)(void *)>(g_resultSceneInit.cave)(self);
     if (ok)
         g_lastResultScene = self;
-    if (ok && isFakeOnline())
+    if (ok && isFakeOnline() && !securityIsNotSaved())
     {
         reinterpret_cast<void (*)(void *)>(g_base + OFF_ResultScene_showSending)(self);
         void **sendingSlot = reinterpret_cast<void **>(static_cast<char *>(self) + 0x3D8);
@@ -1372,16 +1425,24 @@ static int64_t onOnlineManagerFetchScores(
         if (sid && sid[0] && potentialGetSongBestScore(sid, diff, best))
         {
             typedef void *(*PFN_GameResultCreate)(
-                int, int, int, int, int, int, int, int, float,
+                int, int, float,
+                int, int, int, int, int, int,
                 int64_t, const GameStr *, int, int,
-                void *, void *, uint8_t, int64_t, uint8_t, uint8_t, void *);
+                void *, void *, uint8_t, int64_t, uint8_t, void *);
             gr = reinterpret_cast<PFN_GameResultCreate>(g_base + OFF_GameResult_create)(
-                best.score, best.shinyPure, best.pure, best.far, best.lost,
-                0, best.modifier, best.clearType, static_cast<float>(best.health),
+                best.health, best.score, static_cast<float>(best.health),
+                best.shinyPure, best.pure, best.far, best.lost, 0, best.modifier,
                 best.date, songId, diff, 0,
-                g_fakeUser, nullptr, 0, -1, 0, 0, nullptr);
+                g_fakeUser, nullptr, 0, -1, 0, nullptr);
             if (gr)
-                *reinterpret_cast<int *>(static_cast<char *>(gr) + 0xE0) = 1;
+            {
+                auto *grBytes = static_cast<char *>(gr);
+                *reinterpret_cast<int *>(grBytes + 0x10) = best.score;
+                *reinterpret_cast<int *>(grBytes + 0x5C) = best.clearType;
+                *reinterpret_cast<uint8_t *>(grBytes + 0xB5) = 1;
+                *reinterpret_cast<int *>(grBytes + 0xE0) = 1;
+                *reinterpret_cast<void **>(grBytes + 0xE8) = nullptr;
+            }
         }
 
         void *vec[3] = {nullptr, nullptr, nullptr};
@@ -1469,6 +1530,97 @@ static void *onLoggedOutNetworkInit(void *self, void *a1, void *a2, void *a3, vo
     return ret;
 }
 
+namespace anomaly
+{
+    Trampoline g_tempestUpdate;
+    Trampoline g_singularityInit;
+    Trampoline g_grievousUpdate;
+    Trampoline g_fractureUpdate;
+
+    // 伪在线期间临时伪装 OnlineManager::isLoggedIn (+0x124) 与当前用户 (+0xD0)
+    class ScopedOnlineSpoof
+    {
+    public:
+        explicit ScopedOnlineSpoof(bool withUser)
+        {
+            loadPrefs();
+            if (!isFakeOnline())
+                return;
+            loggedInPtr_ = reinterpret_cast<uint8_t *>(onlineSubSlot(0x124));
+            if (loggedInPtr_)
+            {
+                origLoggedIn_ = *loggedInPtr_;
+                *loggedInPtr_ = 1;
+            }
+            if (withUser)
+            {
+                userSlot_ = onlineUserSlot();
+                if (userSlot_)
+                {
+                    origUser_ = *userSlot_;
+                    prepareFakeOnlineUser();
+                    syncFakeUserCharacter(origUser_);
+                    *userSlot_ = g_fakeUser;
+                }
+            }
+        }
+
+        ~ScopedOnlineSpoof()
+        {
+            if (userSlot_)
+                *userSlot_ = origUser_;
+            if (loggedInPtr_)
+                *loggedInPtr_ = origLoggedIn_;
+        }
+
+    private:
+        uint8_t *loggedInPtr_ = nullptr;
+        uint8_t origLoggedIn_ = 0;
+        void **userSlot_ = nullptr;
+        void *origUser_ = nullptr;
+    };
+
+    static void onTempestissimoUpdate(void *self, void *gameScene)
+    {
+        ScopedOnlineSpoof spoof(false);
+        reinterpret_cast<void (*)(void *, void *)>(g_tempestUpdate.cave)(self, gameScene);
+    }
+
+    static bool onSingularityInit(void *self)
+    {
+        ScopedOnlineSpoof spoof(true);
+        return reinterpret_cast<bool (*)(void *)>(g_singularityInit.cave)(self);
+    }
+
+    static void onGrievousLadyUpdate(void *self, void *gameScene)
+    {
+        ScopedOnlineSpoof spoof(false);
+        reinterpret_cast<void (*)(void *, void *)>(g_grievousUpdate.cave)(self, gameScene);
+    }
+
+    static void onFractureRayUpdate(void *self, void *gameScene)
+    {
+        ScopedOnlineSpoof spoof(false);
+        reinterpret_cast<void (*)(void *, void *)>(g_fractureUpdate.cave)(self, gameScene);
+    }
+
+    static void installHooks()
+    {
+        g_tempestUpdate = installTrampoline(
+            g_base + OFF_Anomaly_Tempestissimo_update,
+            reinterpret_cast<void *>(&onTempestissimoUpdate));
+        g_singularityInit = installTrampoline(
+            g_base + OFF_Anomaly_Singularity_init,
+            reinterpret_cast<void *>(&onSingularityInit));
+        g_grievousUpdate = installTrampoline(
+            g_base + OFF_Anomaly_GrievousLady_update,
+            reinterpret_cast<void *>(&onGrievousLadyUpdate));
+        g_fractureUpdate = installTrampoline(
+            g_base + OFF_Anomaly_FractureRay_update,
+            reinterpret_cast<void *>(&onFractureRayUpdate));
+    }
+} // namespace anomaly
+
 void installFakeOnlineHook()
 {
     g_showNetworkMenu = installTrampoline(
@@ -1483,6 +1635,9 @@ void installFakeOnlineHook()
     g_loggedInNetworkLogout = installTrampoline(
         g_base + OFF_LoggedInNetwork_logout,
         reinterpret_cast<void *>(&onLoggedInNetworkLogout));
+    replaceFunction(
+        g_base + OFF_OnlineManager_getMaxFriends,
+        reinterpret_cast<void *>(&onOnlineManagerGetMaxFriends));
     g_profileCardInit = installTrampoline(
         g_base + OFF_ProfileCardLayer_init,
         reinterpret_cast<void *>(&onProfileCardInit));
@@ -1621,7 +1776,7 @@ void installFakeOnlineHook()
                                              return;
                                          *reinterpret_cast<void **>(static_cast<char *>(cm) + 0x58) = targetCh;
                                          *reinterpret_cast<int *>(static_cast<char *>(cm) + 0x60) = cid;
-                                         reinterpret_cast<void (*)(void *, int)>(g_base + 0x00F93F3C)(cm, cid);
+                                         reinterpret_cast<void (*)(void *, int)>(g_base + OFF_CharacterManager_saveSelected)(cm, cid);
                                          skillApplyActiveCharStats();
                                          void *delegate = *reinterpret_cast<void **>(static_cast<char *>(topBar) + 0x2C0);
                                          if (delegate && *reinterpret_cast<void ***>(delegate))
@@ -1652,6 +1807,7 @@ void installFakeOnlineHook()
     g_rankingLayerOnTabClicked = installTrampoline(
         g_base + OFF_RankingLayer_onTabClicked,
         reinterpret_cast<void *>(&onRankingLayerOnTabClicked));
+    anomaly::installHooks();
 }
 
 void fakeOnlineLoadPresets(int out3[3])
@@ -1669,4 +1825,17 @@ void fakeOnlineSavePresets(const int in3[3])
     g_presets[2] = in3[2];
     g_presetsLoaded = true;
     savePresets();
+}
+
+int fakeOnlineLoadAvatar(void)
+{
+    loadAvatar();
+    return g_avatarId;
+}
+
+void fakeOnlineSaveAvatar(int charId)
+{
+    g_avatarId = charId;
+    g_avatarLoaded = true;
+    saveAvatar();
 }

@@ -156,6 +156,7 @@ static Trampoline g_calcRewards;
 static Trampoline g_rewardInit;
 static Trampoline g_charSelectLoadPresets;
 static Trampoline g_selectLoadoutSlot;
+static Trampoline g_selectAvatarSlot;
 static Trampoline g_awakenToggle;
 static Trampoline g_axiomLight;
 static Trampoline g_axiomOpacity;
@@ -237,7 +238,8 @@ void skillApplyActiveCharStats(void)
     if (!cm)
         return;
 
-    auto applyPtr = [](void *ch) {
+    auto applyPtr = [](void *ch)
+    {
         if (!ch)
             return;
         int cid = *reinterpret_cast<int *>(reinterpret_cast<uintptr_t>(ch) + 0xC);
@@ -416,7 +418,7 @@ int64_t onRenderCharUI(int64_t a1)
         {
             setNodeVisible(a1 + 0x540, false);
             setWidgetEnabled(a1 + 0x540, false);
-            static constexpr uint8_t kAwakenedLvColor[4] = { 0xD2, 0xC8, 0xFC, 0xFF };
+            static constexpr uint8_t kAwakenedLvColor[4] = {0xD2, 0xC8, 0xFC, 0xFF};
             setLabelColor3B(a1 + 0x548, kAwakenedLvColor);
             setLabelColor3B(a1 + 0x550, kAwakenedLvColor);
         }
@@ -555,23 +557,23 @@ int64_t setupSkill(int64_t obj, int char_id)
     return 1;
 }
 
-
 struct FakeUserSlot
 {
     uint8_t pad[0x28]; // 使得 &slot + 0x28 == name，与原函数里的 add x1,x9,#0x28 对齐
     uint8_t name[24];
-    uint8_t tail[0x28]; 
+    uint8_t tail[0x28];
 };
 
 __attribute__((used)) static FakeUserSlot g_fake_user __asm__("g_fake_user") =
-    []() constexpr {
-        FakeUserSlot slot = {};
-        constexpr size_t n = sizeof(CHAR101USERNAME) - 1;
-        slot.name[0] = static_cast<uint8_t>(n << 1);
-        for (size_t i = 0; i < n; i++)
-            slot.name[1 + i] = static_cast<uint8_t>(CHAR101USERNAME[i]);
-        return slot;
-    }();
+    []() constexpr
+{
+    FakeUserSlot slot = {};
+    constexpr size_t n = sizeof(CHAR101USERNAME) - 1;
+    slot.name[0] = static_cast<uint8_t>(n << 1);
+    for (size_t i = 0; i < n; i++)
+        slot.name[1 + i] = static_cast<uint8_t>(CHAR101USERNAME[i]);
+    return slot;
+}();
 
 void skillSyncChar101Username(const char *name)
 {
@@ -689,7 +691,7 @@ __attribute__((used)) extern "C" void skillInitCharSelectPresets(int64_t charSel
     void *old = *reinterpret_cast<void **>(charSelect + 0x498);
     if (old)
     {
-        reinterpret_cast<void (*)(void *)>(g_base + 0x01AF3E30)(old);
+        reinterpret_cast<void (*)(void *)>(g_base + OFF_OperatorDelete)(old);
     }
     int *buf = reinterpret_cast<int *>(
         reinterpret_cast<void *(*)(size_t)>(g_base + OFF_OperatorNew)(3 * sizeof(int)));
@@ -730,6 +732,79 @@ __attribute__((naked)) static void onCharSelectLoadPresets(void)
         "adrp x16, g_charSelectLoadPresets_cave\n"
         "ldr x16, [x16, #:lo12:g_charSelectLoadPresets_cave]\n"
         "br  x16\n");
+}
+
+__attribute__((used)) static uintptr_t g_charSelectPresetCheck_done __asm__("g_charSelectPresetCheck_done") = 0;
+__attribute__((used)) static uintptr_t g_charSelectPresetCheck_empty __asm__("g_charSelectPresetCheck_empty") = 0;
+__attribute__((used)) static uintptr_t g_charSelectPresetCheck_isLoggedIn __asm__("g_charSelectPresetCheck_isLoggedIn") = 0;
+
+__attribute__((naked)) static void onCharSelectPresetCheck(void)
+{
+    asm volatile(
+        "stp x0, x1, [sp, #-0x30]!\n"
+        "stp x2, x3, [sp, #0x10]\n"
+        "str x30, [sp, #0x20]\n"
+        "bl  skillIsOnlineHelper\n"
+        "cbnz w0, 1f\n"
+        "ldr x30, [sp, #0x20]\n"
+        "ldp x2, x3, [sp, #0x10]\n"
+        "ldp x0, x1, [sp], #0x30\n"
+        "ldr x0, [x20, #0x5e0]\n"
+        "adrp x16, g_charSelectPresetCheck_isLoggedIn\n"
+        "ldr x16, [x16, #:lo12:g_charSelectPresetCheck_isLoggedIn]\n"
+        "blr x16\n"
+        "cbnz w0, 2f\n"
+        "adrp x16, g_charSelectPresetCheck_empty\n"
+        "ldr x16, [x16, #:lo12:g_charSelectPresetCheck_empty]\n"
+        "br  x16\n"
+        "1:\n"
+        "ldr x30, [sp, #0x20]\n"
+        "ldp x2, x3, [sp, #0x10]\n"
+        "ldp x0, x1, [sp], #0x30\n"
+        "2:\n"
+        "ldr x9, [x20, #0x4a0]\n"
+        "adrp x16, g_charSelectPresetCheck_done\n"
+        "ldr x16, [x16, #:lo12:g_charSelectPresetCheck_done]\n"
+        "br  x16\n");
+}
+
+static int onGetAvatarCharId(void *cm)
+{
+    if (!cm)
+        return -1;
+    if (fakeOnlineIsOnlineMode())
+    {
+        int saved = fakeOnlineLoadAvatar();
+        *reinterpret_cast<int *>(static_cast<char *>(cm) + 0x60) = saved;
+        return saved;
+    }
+    int cur = *reinterpret_cast<int *>(static_cast<char *>(cm) + 0x60);
+    if (cur != -1)
+        return cur;
+    void **begin = *reinterpret_cast<void ***>(static_cast<char *>(cm) + 0x18);
+    void **end = *reinterpret_cast<void ***>(static_cast<char *>(cm) + 0x20);
+    for (void **it = begin; it && end && it != end; ++it)
+    {
+        if (*it && *reinterpret_cast<uint8_t *>(static_cast<char *>(*it) + 0xD8) != 0)
+        {
+            cur = *reinterpret_cast<int *>(static_cast<char *>(*it) + 0xC);
+            *reinterpret_cast<int *>(static_cast<char *>(cm) + 0x60) = cur;
+        }
+    }
+    return cur;
+}
+
+static void onSelectAvatarSlot(int64_t self, int prevId)
+{
+    reinterpret_cast<void (*)(int64_t, int)>(g_selectAvatarSlot.cave)(self, prevId);
+    if (fakeOnlineIsOnlineMode() && self)
+    {
+        int avatarId = *reinterpret_cast<int *>(self + 0x4D0);
+        fakeOnlineSaveAvatar(avatarId);
+        void *cm = reinterpret_cast<void *(*)()>(g_base + OFF_CharacterManager_getInstance)();
+        if (cm)
+            *reinterpret_cast<int *>(static_cast<char *>(cm) + 0x60) = avatarId;
+    }
 }
 
 static void onSelectLoadoutSlot(int64_t self, int slotIdx)
@@ -782,19 +857,25 @@ void installSkillHook()
     g_calcRewards = installTrampoline(g_base + OFF_Result_calcRewards, (void *)&onCalcRewards);
     g_calcRewards_cave = reinterpret_cast<uintptr_t>(g_calcRewards.cave);
     g_rewardInit = installTrampoline(g_base + OFF_Reward_init, (void *)&onRewardInit);
-    patchWord(g_base + 0x014408B8, 0x1400000E); // bl #0xd1ac8c -> b #0x014408F0（跳过技能锁定 LoadingLayer）
-    patchWord(g_base + 0x017DA7B8, 0xD503201F); // nop cbnz w8, #0x17da7cc（退出角色界面不因技能锁定弹出 LoadingLayer）
-    patchWord(g_base + 0x017DA7C8, 0x14000027); // cbz -> b #0x017DA864（退出角色界面不弹出 LoadingLayer）
-    g_border1_normal = g_base + 0x01079B48;
-    g_border1_max = g_base + 0x0107994C;
-    g_border2_normal = g_base + 0x01079D4C;
-    g_border2_max = g_base + 0x01079C9C;
-    (void)installTrampoline(g_base + 0x0107993C, (void *)&onBorderCheck1);
-    (void)installTrampoline(g_base + 0x01079C8C, (void *)&onBorderCheck2);
+    /*
+    patchWord(g_base + OFF_CharacterSelect_exitSkipSealLoading, 0xD503201F); // nop cbnz w8, #0x17da7cc（退出角色界面不因技能锁定弹出 LoadingLayer）
+     */
+    g_border1_normal = g_base + OFF_CharacterSelect_borderCheck1Normal;
+    g_border1_max = g_base + OFF_CharacterSelect_borderCheck1Max;
+    g_border2_normal = g_base + OFF_CharacterSelect_borderCheck2Normal;
+    g_border2_max = g_base + OFF_CharacterSelect_borderCheck2Max;
+    (void)installTrampoline(g_base + OFF_CharacterSelect_borderCheck1, (void *)&onBorderCheck1);
+    (void)installTrampoline(g_base + OFF_CharacterSelect_borderCheck2, (void *)&onBorderCheck2);
     g_charSelectLoadPresets = installTrampoline(g_base + OFF_CharacterSelect_loadPresets, (void *)&onCharSelectLoadPresets);
     g_charSelectLoadPresets_cave = reinterpret_cast<uintptr_t>(g_charSelectLoadPresets.cave);
     g_charSelectLoadPresets_done = g_base + OFF_CharacterSelect_loadPresetsDone;
+    g_charSelectPresetCheck_done = g_base + OFF_CharacterSelect_presetCheckDone;
+    g_charSelectPresetCheck_empty = g_base + OFF_CharacterSelect_presetCheckEmpty;
+    g_charSelectPresetCheck_isLoggedIn = g_base + OFF_OnlineManager_isLoggedIn;
+    (void)installTrampoline(g_base + OFF_CharacterSelect_presetCheck, (void *)&onCharSelectPresetCheck);
     g_selectLoadoutSlot = installTrampoline(g_base + OFF_CharacterSelect_onSelectLoadoutSlot, (void *)&onSelectLoadoutSlot);
+    g_selectAvatarSlot = installTrampoline(g_base + OFF_CharacterSelect_onSelectAvatarSlot, (void *)&onSelectAvatarSlot);
+    (void)replaceFunction(g_base + OFF_CharacterManager_getAvatarCharId, (void *)&onGetAvatarCharId);
     g_awakenToggle = installTrampoline(g_base + OFF_CharacterSelect_onAwakenToggle, (void *)&onAwakenToggle);
     g_axiomLight = installTrampoline(g_base + OFF_Story_axiomBtnLight, (void *)&onStoryAxiomBtnLight);
     g_axiomLight_cave = reinterpret_cast<uintptr_t>(g_axiomLight.cave);

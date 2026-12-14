@@ -56,6 +56,8 @@ void settingsSetAwaken(int id, int on);
 bool fakeOnlineIsOnlineMode(void);
 void fakeOnlineLoadPresets(int out3[3]);
 void fakeOnlineSavePresets(const int in3[3]);
+int fakeOnlineLoadAvatar(void);
+void fakeOnlineSaveAvatar(int charId);
 void fakeOnlineOnTopBarInit(void *topBar, const void *title, int a2, int a3, int a4, void *delegate, int a6);
 void skillApplyActiveCharStats(void);
 void skillSyncChar101Username(const char *name);
