@@ -85,6 +85,8 @@
 #define OFF_LoggedOutNetwork_init 0x1088078
 #define OFF_LoggedInNetwork_init 0x0087C23C
 #define OFF_LoggedInNetwork_logout 0x010FDA34
+#define OFF_LoggedInNetwork_cloudSyncCb 0x01982398
+#define OFF_LoggedInNetwork_extendFriendCb 0x01047910
 #define OFF_OnlineManager_getMaxFriends 0x0080F8D8
 #define OFF_ProfileCardLayer_init 0x00FF4718
 #define OFF_ProfileCardLayer_openBannerSelect 0x0096BB14
@@ -963,11 +965,11 @@ inline constexpr int g_char_num = (int)(sizeof(g_char_info) / sizeof(g_char_info
 #define FAKE_USER_CODE "000000000"
 #define FAKE_USER_ID 100000u                    // usually useless
 #define FAKE_OFFLINE_EMAIL "contact@lowiro.com" // usually useless
-#define FAKE_SENDING_DELAY_MU 2
-#define FAKE_SENDING_DELAY_SIGMA 0.7
+#define FAKE_SENDING_DELAY_MU 1.6
+#define FAKE_SENDING_DELAY_SIGMA 0.8
 #define FAKE_SENDING_DELAY_HALF_RANGE 0.5
 #define FAKE_SYNC_LOADING_MU 2
-#define FAKE_SYNC_LOADING_SIGMA 1
+#define FAKE_SYNC_LOADING_SIGMA 0.8
 #define FAKE_SYNC_LOADING_HALF_RANGE 0.5
 #define FAKE_MAX_FRIENDS 30
 

@@ -46,6 +46,8 @@ namespace
     Trampoline g_loggedOutNetworkInit;
     Trampoline g_loggedInNetworkInit;
     Trampoline g_loggedInNetworkLogout;
+    Trampoline g_loggedInNetworkCloudSyncCb;
+    Trampoline g_loggedInNetworkExtendFriendCb;
     Trampoline g_profileCardInit;
     Trampoline g_profileCardSetupUser;
     Trampoline g_profileCardOpenBannerSelect;
@@ -1311,6 +1313,139 @@ static void syncClickDisable(void *self, void *, void *)
     applySyncDisabledVisual(btn, btnLabel);
 }
 
+struct FakeNetCbFnImpl
+{
+    void *const *vtable;
+    void *net;
+    void *loading;
+    bool isCloudSync;
+};
+
+struct FakeNetCbFunction
+{
+    FakeNetCbFnImpl impl;
+    void *bound;
+    uint64_t tail;
+};
+
+struct FakeNetCapture
+{
+    void *vtable;
+    void *net;
+    void *loading;
+    int prevMax;
+};
+
+static void fakeNetCbNoop(void *) {}
+static void fakeNetCbDestroyDealloc(void *self) { gameOperatorDelete(self); }
+static void fakeNetCbCloneInto(const void *src, void *dst) { memcpy(dst, src, sizeof(FakeNetCbFnImpl)); }
+static void *fakeNetCbCloneAlloc(const void *src)
+{
+    void *dst = profileOpNew(sizeof(FakeNetCbFnImpl));
+    if (dst)
+        memcpy(dst, src, sizeof(FakeNetCbFnImpl));
+    return dst;
+}
+
+static void fakeNetCbInvoke(void *self)
+{
+    auto *f = static_cast<FakeNetCbFnImpl *>(self);
+    if (!f)
+        return;
+    FakeNetCapture cap{nullptr, f->net, f->loading, 0};
+    bool fakeOk = true;
+    int fakeErr = 0;
+    ScopedGameStr emptyStr("");
+    if (f->isCloudSync)
+    {
+        int fakeMode = 2;
+        void *emptyA5 = nullptr;
+        reinterpret_cast<void (*)(void *, const bool *, const int *, const int *, void *, void *)>(
+            g_loggedInNetworkCloudSyncCb.cave)(&cap, &fakeOk, &fakeErr, &fakeMode, emptyStr.get(), &emptyA5);
+    }
+    else
+    {
+        int fakeA3 = 0;
+        int fakeA4 = 0;
+        reinterpret_cast<void (*)(void *, const bool *, const int *, void *, void *, void *)>(
+            g_loggedInNetworkExtendFriendCb.cave)(&cap, &fakeOk, &fakeErr, &fakeA3, &fakeA4, emptyStr.get());
+    }
+}
+
+static bool scheduleFakeNetCbDelay(void *fnObj, bool isCloudSync)
+{
+    if (!fnObj)
+        return false;
+    void *director = reinterpret_cast<void *(*)()>(g_base + OFF_Director_getInstance)();
+    void *runningScene = director ? *reinterpret_cast<void **>(static_cast<char *>(director) + 0x140) : nullptr;
+    if (!runningScene)
+        return false;
+
+    static void *const kFakeNetCbVt[12] = {
+        reinterpret_cast<void *>(&fakeNetCbNoop),
+        reinterpret_cast<void *>(&fakeNetCbNoop),
+        reinterpret_cast<void *>(&fakeNetCbCloneAlloc),
+        reinterpret_cast<void *>(&fakeNetCbCloneInto),
+        reinterpret_cast<void *>(&fakeNetCbNoop),
+        reinterpret_cast<void *>(&fakeNetCbDestroyDealloc),
+        reinterpret_cast<void *>(&fakeNetCbInvoke),
+        nullptr,
+        nullptr,
+        nullptr,
+        nullptr,
+        nullptr,
+    };
+
+    FakeNetCbFunction cbFn{};
+    cbFn.impl.vtable = kFakeNetCbVt;
+    cbFn.impl.net = *reinterpret_cast<void *const *>(static_cast<const char *>(fnObj) + 0x08);
+    cbFn.impl.loading = *reinterpret_cast<void *const *>(static_cast<const char *>(fnObj) + 0x10);
+    cbFn.impl.isCloudSync = isCloudSync;
+    cbFn.bound = &cbFn.impl;
+
+    void *delay = reinterpret_cast<void *(*)(float)>(g_base + OFF_MakeDelayTime)(
+        gameRandomTruncNormal(FAKE_SYNC_LOADING_MU, FAKE_SYNC_LOADING_SIGMA, FAKE_SYNC_LOADING_HALF_RANGE));
+    void *cb = reinterpret_cast<void *(*)(const void *)>(g_base + OFF_MakeCallFunc)(&cbFn);
+    void *seq = reinterpret_cast<void *(*)(void *, ...)>(g_base + OFF_SequenceCreate)(delay, cb, nullptr);
+    if (!seq)
+        return false;
+    gameVcall<void (*)(void *, void *)>(runningScene, OFF_VT_RUN_ACTION, seq);
+    return true;
+}
+
+static void onLoggedInNetworkCloudSyncCb(
+    void *fnObj, const bool *ok, const int *err, const int *mode, void *a4, void *a5)
+{
+    bool fakeOk = true;
+    int fakeErr = 0;
+    int fakeMode = 2;
+    if (isFakeOnline() && ok && !*ok)
+    {
+        if (scheduleFakeNetCbDelay(fnObj, true))
+            return;
+        ok = &fakeOk;
+        err = &fakeErr;
+        if (!mode || *mode == 0)
+            mode = &fakeMode;
+    }
+    reinterpret_cast<void (*)(void *, const bool *, const int *, const int *, void *, void *)>(
+        g_loggedInNetworkCloudSyncCb.cave)(fnObj, ok, err, mode, a4, a5);
+}
+
+static void onLoggedInNetworkExtendFriendCb(
+    void *fnObj, const bool *ok, void *a2, void *a3, void *a4, void *a5)
+{
+    bool fakeOk = true;
+    if (isFakeOnline() && ok && !*ok)
+    {
+        if (scheduleFakeNetCbDelay(fnObj, false))
+            return;
+        ok = &fakeOk;
+    }
+    reinterpret_cast<void (*)(void *, const bool *, void *, void *, void *, void *)>(
+        g_loggedInNetworkExtendFriendCb.cave)(fnObj, ok, a2, a3, a4, a5);
+}
+
 static int onOnlineManagerGetMaxFriends()
 {
     if (isFakeOnline())
@@ -1635,6 +1770,12 @@ void installFakeOnlineHook()
     g_loggedInNetworkLogout = installTrampoline(
         g_base + OFF_LoggedInNetwork_logout,
         reinterpret_cast<void *>(&onLoggedInNetworkLogout));
+    g_loggedInNetworkCloudSyncCb = installTrampoline(
+        g_base + OFF_LoggedInNetwork_cloudSyncCb,
+        reinterpret_cast<void *>(&onLoggedInNetworkCloudSyncCb));
+    g_loggedInNetworkExtendFriendCb = installTrampoline(
+        g_base + OFF_LoggedInNetwork_extendFriendCb,
+        reinterpret_cast<void *>(&onLoggedInNetworkExtendFriendCb));
     replaceFunction(
         g_base + OFF_OnlineManager_getMaxFriends,
         reinterpret_cast<void *>(&onOnlineManagerGetMaxFriends));
