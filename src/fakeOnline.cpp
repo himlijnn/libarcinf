@@ -1186,30 +1186,95 @@ void fakeOnlineOnLoggedOutNetworkLoaded(void *root)
     g_lastLoggedOutRoot = root;
 }
 
-struct SyncFinishFuncImpl
+struct DelayedCallCtx
 {
-    void *const *vtable;
-    void *loading;
-    void *btn;
-    void *btnLabel;
+    void (*cb)(void *, void *, void *);
+    void *arg0;
+    void *arg1;
+    void *arg2;
 };
 
-struct SyncFinishFunction
+struct DelayedCallImpl
 {
-    SyncFinishFuncImpl impl;
+    void *const *vtable;
+    DelayedCallCtx *ctx;
+    uint64_t pad[2];
+};
+
+struct DelayedCallFunction
+{
+    DelayedCallImpl impl;
     void *bound;
     uint64_t tail;
 };
+static_assert(offsetof(DelayedCallFunction, bound) == 0x20, "std::function::__f_ offset mismatch");
 
-static void syncFinishNoop(void *) {}
-static void syncFinishDestroyDealloc(void *self) { gameOperatorDelete(self); }
-static void syncFinishCloneInto(const void *src, void *dst) { memcpy(dst, src, sizeof(SyncFinishFuncImpl)); }
-static void *syncFinishCloneAlloc(const void *src)
+static void delayedCallNoop(void *) {}
+static void delayedCallDestroyDealloc(void *self) { gameOperatorDelete(self); }
+static void delayedCallCloneInto(const void *src, void *dst) { memcpy(dst, src, sizeof(DelayedCallImpl)); }
+static void *delayedCallCloneAlloc(const void *src)
 {
-    void *dst = profileOpNew(sizeof(SyncFinishFuncImpl));
+    void *dst = profileOpNew(sizeof(DelayedCallImpl));
     if (dst)
-        memcpy(dst, src, sizeof(SyncFinishFuncImpl));
+        memcpy(dst, src, sizeof(DelayedCallImpl));
     return dst;
+}
+
+static void delayedCallInvoke(void *self)
+{
+    auto *f = static_cast<DelayedCallImpl *>(self);
+    if (!f || !f->ctx)
+        return;
+    DelayedCallCtx ctx = *f->ctx;
+    gameOperatorDelete(f->ctx);
+    f->ctx = nullptr;
+    if (ctx.cb)
+        ctx.cb(ctx.arg0, ctx.arg1, ctx.arg2);
+}
+
+static bool runSyncDelayedCall(
+    void *hostNode, void (*cb)(void *, void *, void *), void *arg0, void *arg1, void *arg2)
+{
+    if (!hostNode || !cb)
+        return false;
+    auto *ctx = static_cast<DelayedCallCtx *>(profileOpNew(sizeof(DelayedCallCtx)));
+    if (!ctx)
+        return false;
+    ctx->cb = cb;
+    ctx->arg0 = arg0;
+    ctx->arg1 = arg1;
+    ctx->arg2 = arg2;
+
+    static void *const kDelayedCallVt[12] = {
+        reinterpret_cast<void *>(&delayedCallNoop),
+        reinterpret_cast<void *>(&delayedCallNoop),
+        reinterpret_cast<void *>(&delayedCallCloneAlloc),
+        reinterpret_cast<void *>(&delayedCallCloneInto),
+        reinterpret_cast<void *>(&delayedCallNoop),
+        reinterpret_cast<void *>(&delayedCallDestroyDealloc),
+        reinterpret_cast<void *>(&delayedCallInvoke),
+        nullptr,
+        nullptr,
+        nullptr,
+        nullptr,
+        nullptr,
+    };
+    DelayedCallFunction fn{};
+    fn.impl.vtable = kDelayedCallVt;
+    fn.impl.ctx = ctx;
+    fn.bound = &fn.impl;
+
+    void *delay = reinterpret_cast<void *(*)(float)>(g_base + OFF_MakeDelayTime)(
+        gameRandomTruncNormal(FAKE_SYNC_LOADING_MU, FAKE_SYNC_LOADING_SIGMA, FAKE_SYNC_LOADING_HALF_RANGE));
+    void *call = reinterpret_cast<void *(*)(const void *)>(g_base + OFF_MakeCallFunc)(&fn);
+    void *seq = reinterpret_cast<void *(*)(void *, ...)>(g_base + OFF_SequenceCreate)(delay, call, nullptr);
+    if (!seq)
+    {
+        gameOperatorDelete(ctx);
+        return false;
+    }
+    gameVcall<void (*)(void *, void *)>(hostNode, OFF_VT_RUN_ACTION, seq);
+    return true;
 }
 
 static void applySyncDisabledVisual(void *btn, void *btnLabel)
@@ -1227,14 +1292,11 @@ static void applySyncDisabledVisual(void *btn, void *btnLabel)
     }
 }
 
-static void syncFinishInvoke(void *self)
+static void syncFinishCallback(void *loading, void *btn, void *btnLabel)
 {
-    auto *f = static_cast<SyncFinishFuncImpl *>(self);
-    if (!f)
-        return;
-    if (f->loading)
-        reinterpret_cast<void (*)(void *)>(g_base + OFF_LoadingLayer_close)(f->loading);
-    applySyncDisabledVisual(f->btn, f->btnLabel);
+    if (loading)
+        reinterpret_cast<void (*)(void *)>(g_base + OFF_LoadingLayer_close)(loading);
+    applySyncDisabledVisual(btn, btnLabel);
 }
 
 static void syncClickDisable(void *self, void *, void *)
@@ -1276,87 +1338,27 @@ static void syncClickDisable(void *self, void *, void *)
     {
         gameVcall<void (*)(void *, void *, int)>(g_lastResultScene, 0x1F0, loading, 0x7FFFFFFF);
         reinterpret_cast<void (*)(void *)>(g_base + OFF_LoadingLayer_show)(loading);
-
-        static void *const kSyncFinishVt[12] = {
-            reinterpret_cast<void *>(&syncFinishNoop),
-            reinterpret_cast<void *>(&syncFinishNoop),
-            reinterpret_cast<void *>(&syncFinishCloneAlloc),
-            reinterpret_cast<void *>(&syncFinishCloneInto),
-            reinterpret_cast<void *>(&syncFinishNoop),
-            reinterpret_cast<void *>(&syncFinishDestroyDealloc),
-            reinterpret_cast<void *>(&syncFinishInvoke),
-            nullptr,
-            nullptr,
-            nullptr,
-            nullptr,
-            nullptr,
-        };
-        SyncFinishFunction finishFn{};
-        finishFn.impl.vtable = kSyncFinishVt;
-        finishFn.impl.loading = loading;
-        finishFn.impl.btn = btn;
-        finishFn.impl.btnLabel = btnLabel;
-        finishFn.bound = &finishFn.impl;
-
-        void *delay = reinterpret_cast<void *(*)(float)>(g_base + OFF_MakeDelayTime)(
-            gameRandomTruncNormal(FAKE_SYNC_LOADING_MU, FAKE_SYNC_LOADING_SIGMA, FAKE_SYNC_LOADING_HALF_RANGE));
-        void *cb = reinterpret_cast<void *(*)(const void *)>(g_base + OFF_MakeCallFunc)(&finishFn);
-        void *seq = reinterpret_cast<void *(*)(void *, ...)>(g_base + OFF_SequenceCreate)(delay, cb, nullptr);
-        if (seq)
-        {
-            gameVcall<void (*)(void *, void *)>(g_lastResultScene, OFF_VT_RUN_ACTION, seq);
+        if (runSyncDelayedCall(g_lastResultScene, &syncFinishCallback, loading, btn, btnLabel))
             return;
-        }
         reinterpret_cast<void (*)(void *)>(g_base + OFF_LoadingLayer_close)(loading);
     }
 
     applySyncDisabledVisual(btn, btnLabel);
 }
 
-struct FakeNetCbFnImpl
+static void fakeNetCbInvoke(void *net, void *loading, void *isCloudPtr)
 {
-    void *const *vtable;
-    void *net;
-    void *loading;
-    bool isCloudSync;
-};
-
-struct FakeNetCbFunction
-{
-    FakeNetCbFnImpl impl;
-    void *bound;
-    uint64_t tail;
-};
-
-struct FakeNetCapture
-{
-    void *vtable;
-    void *net;
-    void *loading;
-    int prevMax;
-};
-
-static void fakeNetCbNoop(void *) {}
-static void fakeNetCbDestroyDealloc(void *self) { gameOperatorDelete(self); }
-static void fakeNetCbCloneInto(const void *src, void *dst) { memcpy(dst, src, sizeof(FakeNetCbFnImpl)); }
-static void *fakeNetCbCloneAlloc(const void *src)
-{
-    void *dst = profileOpNew(sizeof(FakeNetCbFnImpl));
-    if (dst)
-        memcpy(dst, src, sizeof(FakeNetCbFnImpl));
-    return dst;
-}
-
-static void fakeNetCbInvoke(void *self)
-{
-    auto *f = static_cast<FakeNetCbFnImpl *>(self);
-    if (!f)
-        return;
-    FakeNetCapture cap{nullptr, f->net, f->loading, 0};
+    struct
+    {
+        void *vtable;
+        void *net;
+        void *loading;
+        int prevMax;
+    } cap{nullptr, net, loading, 0};
     bool fakeOk = true;
     int fakeErr = 0;
     ScopedGameStr emptyStr("");
-    if (f->isCloudSync)
+    if (isCloudPtr)
     {
         int fakeMode = 2;
         void *emptyA5 = nullptr;
@@ -1378,39 +1380,10 @@ static bool scheduleFakeNetCbDelay(void *fnObj, bool isCloudSync)
         return false;
     void *director = reinterpret_cast<void *(*)()>(g_base + OFF_Director_getInstance)();
     void *runningScene = director ? *reinterpret_cast<void **>(static_cast<char *>(director) + 0x140) : nullptr;
-    if (!runningScene)
-        return false;
-
-    static void *const kFakeNetCbVt[12] = {
-        reinterpret_cast<void *>(&fakeNetCbNoop),
-        reinterpret_cast<void *>(&fakeNetCbNoop),
-        reinterpret_cast<void *>(&fakeNetCbCloneAlloc),
-        reinterpret_cast<void *>(&fakeNetCbCloneInto),
-        reinterpret_cast<void *>(&fakeNetCbNoop),
-        reinterpret_cast<void *>(&fakeNetCbDestroyDealloc),
-        reinterpret_cast<void *>(&fakeNetCbInvoke),
-        nullptr,
-        nullptr,
-        nullptr,
-        nullptr,
-        nullptr,
-    };
-
-    FakeNetCbFunction cbFn{};
-    cbFn.impl.vtable = kFakeNetCbVt;
-    cbFn.impl.net = *reinterpret_cast<void *const *>(static_cast<const char *>(fnObj) + 0x08);
-    cbFn.impl.loading = *reinterpret_cast<void *const *>(static_cast<const char *>(fnObj) + 0x10);
-    cbFn.impl.isCloudSync = isCloudSync;
-    cbFn.bound = &cbFn.impl;
-
-    void *delay = reinterpret_cast<void *(*)(float)>(g_base + OFF_MakeDelayTime)(
-        gameRandomTruncNormal(FAKE_SYNC_LOADING_MU, FAKE_SYNC_LOADING_SIGMA, FAKE_SYNC_LOADING_HALF_RANGE));
-    void *cb = reinterpret_cast<void *(*)(const void *)>(g_base + OFF_MakeCallFunc)(&cbFn);
-    void *seq = reinterpret_cast<void *(*)(void *, ...)>(g_base + OFF_SequenceCreate)(delay, cb, nullptr);
-    if (!seq)
-        return false;
-    gameVcall<void (*)(void *, void *)>(runningScene, OFF_VT_RUN_ACTION, seq);
-    return true;
+    void *net = *reinterpret_cast<void *const *>(static_cast<const char *>(fnObj) + 0x08);
+    void *loading = *reinterpret_cast<void *const *>(static_cast<const char *>(fnObj) + 0x10);
+    return runSyncDelayedCall(
+        runningScene, &fakeNetCbInvoke, net, loading, reinterpret_cast<void *>(isCloudSync ? 1 : 0));
 }
 
 static void onLoggedInNetworkCloudSyncCb(
