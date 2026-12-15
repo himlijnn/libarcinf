@@ -50,7 +50,7 @@ namespace fakeonline
             {
                 if (userSlot)
                 {
-                    syncFakeUserCharacter(user ? user : origUser);
+                    syncFakeUserCharacter(user ? user : origUser, true);
                     *userSlot = g_fakeUser;
                     swappedUser = true;
                 }
@@ -99,7 +99,7 @@ namespace fakeonline
             bool swappedUser = false;
             if (isFakeOnline())
             {
-                syncFakeUserCharacter(user ? user : origUser);
+                syncFakeUserCharacter(user ? user : origUser, true);
                 user = g_fakeUser;
                 if (userSlot)
                 {

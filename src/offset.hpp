@@ -970,6 +970,7 @@ inline constexpr int g_char_num = (int)(sizeof(g_char_info) / sizeof(g_char_info
 
 #define FAKE_INITIAL_STAMINA 12
 #define FAKE_INITIAL_MEMORIES 0
+#define FAKE_MAX_MEMORIES 99999
 #define FAKE_INITIAL_BYPASS_TICKET 0
 #define FAKE_USER_CODE "000000000"
 #define FAKE_MAX_FRIENDS 30

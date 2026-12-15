@@ -355,7 +355,17 @@ namespace fakeonline
     int getFakeUserMemories()
     {
         int val = gameGetInt(PREF_KEY_MEMORIES, FAKE_INITIAL_MEMORIES);
-        return val >= 0 ? val : 0;
+        if (val < 0)
+        {
+            val = 0;
+            gameSetInt(PREF_KEY_MEMORIES, val);
+        }
+        else if (val > FAKE_MAX_MEMORIES)
+        {
+            val = FAKE_MAX_MEMORIES;
+            gameSetInt(PREF_KEY_MEMORIES, val);
+        }
+        return val;
     }
 
     void addFakeUserMemories(int amount)
@@ -363,7 +373,9 @@ namespace fakeonline
         if (amount <= 0)
             return;
         int cur = getFakeUserMemories();
-        gameSetInt(PREF_KEY_MEMORIES, cur + amount);
+        int64_t sum = static_cast<int64_t>(cur) + static_cast<int64_t>(amount);
+        int next = (sum > FAKE_MAX_MEMORIES) ? FAKE_MAX_MEMORIES : static_cast<int>(sum);
+        gameSetInt(PREF_KEY_MEMORIES, next);
     }
 
     void consumeFakeUserMemories(int cost)
@@ -461,7 +473,7 @@ namespace fakeonline
         *reinterpret_cast<int64_t *>(g_fakeUser + 0x118) = getFakeUserMaxStaminaTs();
     }
 
-    void syncFakeUserCharacter(void *srcUser)
+    void syncFakeUserCharacter(void *srcUser, bool preferAvatar)
     {
         prepareFakeOnlineUser();
         if (srcUser && srcUser != g_fakeUser)
@@ -477,17 +489,20 @@ namespace fakeonline
         if (void *cm = getCm ? getCm() : nullptr)
         {
             void *targetChar = nullptr;
-            int avatarId = fakeOnlineLoadAvatar();
-            if (avatarId >= 0)
+            if (preferAvatar)
             {
-                void **begin = *reinterpret_cast<void ***>(static_cast<char *>(cm) + 0x18);
-                void **end = *reinterpret_cast<void ***>(static_cast<char *>(cm) + 0x20);
-                for (void **it = begin; it && end && it != end; ++it)
+                int avatarId = fakeOnlineLoadAvatar();
+                if (avatarId >= 0)
                 {
-                    if (*it && *reinterpret_cast<const int *>(static_cast<const char *>(*it) + 0xC) == avatarId)
+                    void **begin = *reinterpret_cast<void ***>(static_cast<char *>(cm) + 0x18);
+                    void **end = *reinterpret_cast<void ***>(static_cast<char *>(cm) + 0x20);
+                    for (void **it = begin; it && end && it != end; ++it)
                     {
-                        targetChar = *it;
-                        break;
+                        if (*it && *reinterpret_cast<const int *>(static_cast<const char *>(*it) + 0xC) == avatarId)
+                        {
+                            targetChar = *it;
+                            break;
+                        }
                     }
                 }
             }

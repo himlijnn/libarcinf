@@ -48,7 +48,7 @@ namespace fakeonline
             if (isFakeOnline() && cbFn)
             {
                 prepareFakeOnlineUser();
-                syncFakeUserCharacter(nullptr);
+                syncFakeUserCharacter(nullptr, true);
                 const char *sid = songId ? gameStrText(songId) : "";
                 SongBestScore best{};
                 void *gr = nullptr;
@@ -118,7 +118,7 @@ namespace fakeonline
             if (userSlot && isFakeOnline())
             {
                 prepareFakeOnlineUser();
-                syncFakeUserCharacter(origUser);
+                syncFakeUserCharacter(origUser, true);
                 *userSlot = g_fakeUser;
                 swapped = true;
             }
@@ -140,7 +140,7 @@ namespace fakeonline
             if (userSlot && isFakeOnline())
             {
                 prepareFakeOnlineUser();
-                syncFakeUserCharacter(origUser);
+                syncFakeUserCharacter(origUser, true);
                 *userSlot = g_fakeUser;
                 swapped = true;
             }

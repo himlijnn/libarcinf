@@ -489,7 +489,13 @@ namespace fakeonline
                 addFakeUserMemories(gain);
                 void *topBar = capturePtr ? *reinterpret_cast<void *const *>(capturePtr) : g_lastTopBar;
                 if (topBar)
+                {
+                    const int newMem = getFakeUserMemories();
+                    auto *prevSlot = reinterpret_cast<int32_t *>(static_cast<char *>(topBar) + 0x2D4);
+                    if (static_cast<int64_t>(newMem) - static_cast<int64_t>(*prevSlot) != gain)
+                        *prevSlot = newMem - gain;
                     reinterpret_cast<void (*)(void *, int)>(g_base + OFF_TopBar_updateCurrencies)(topBar, 1);
+                }
                 showFakeLocalizedDialog(
                     "Thank You",
                     "Thank you for your purchase!\nYour continued support helps the Arcaea project.");

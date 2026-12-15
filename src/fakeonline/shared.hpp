@@ -92,7 +92,7 @@ namespace fakeonline
     void **onlineSubSlot(size_t offset);
     void **onlineUserSlot();
     void prepareFakeOnlineUser();
-    void syncFakeUserCharacter(void *srcUser);
+    void syncFakeUserCharacter(void *srcUser, bool preferAvatar = false);
     int64_t getFakeNowEpochMs();
     int getFakeUserMemories();
     void addFakeUserMemories(int amount);
