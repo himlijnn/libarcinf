@@ -332,6 +332,18 @@ namespace fakeonline
             out += "]";
         }
 
+        void appendJsonEscaped(std::string &out, const char *s)
+        {
+            if (!s)
+                return;
+            for (const unsigned char *p = reinterpret_cast<const unsigned char *>(s); *p; ++p)
+            {
+                if (*p == '"' || *p == '\\')
+                    out += '\\';
+                out += static_cast<char>(*p);
+            }
+        }
+
         void buildCourseMeJson(std::string &out)
         {
             out.reserve(8192);
@@ -346,14 +358,23 @@ namespace fakeonline
                 if (i > 0)
                     out += ',';
 
+                LocalizedGameStr courseNameLoc = gameLocalize(c.courseName);
+                const char *courseName = gameStrText(&courseNameLoc.gs);
+
+                out += "{\"course_id\":\"";
+                appendJsonEscaped(out, c.courseId);
+                out += "\",\"course_name\":\"";
+                appendJsonEscaped(out, (courseName && courseName[0]) ? courseName : c.courseName);
+                out += "\",\"dan_name\":\"";
+                appendJsonEscaped(out, c.danName);
+                out += "\",";
+
                 snprintf(buf, sizeof(buf),
-                         "{\"course_id\":\"%s\",\"course_name\":\"%s\",\"dan_name\":\"%s\","
                          "\"style\":%d,\"gauge_requirement\":\"default\","
                          "\"flag_as_hidden_when_requirements_not_met\":false,"
                          "\"is_bypass_purchases_allowed\":false,"
                          "\"can_start\":true,\"is_completed\":%s,\"best_clear_type\":%d,"
                          "\"high_score\":%d,\"songs\":[",
-                         c.courseId, c.courseName, c.danName,
                          i + 1,
                          completed ? "true" : "false",
                          bestClearType,
