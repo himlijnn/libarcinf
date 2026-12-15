@@ -19,22 +19,15 @@
 static const char *PREF_KEY_AUTOPLAY = "autoPlay";
 static const char *PREF_KEY_SHOWPOTENTIAL = "showPotential";
 static const char *PREF_KEY_AWAKENED = "awakened";
-static const char *const PREF_KEY_KONZETSU[3] = {
-    "konzetsuChallenge1",
-    "konzetsuChallenge2",
-    "konzetsuChallenge3",
-};
 
 static int g_autoPlay = 0;
 // showPotential：1 = 展示我们算出的 ptt，0 = 不展示。
 // 存档没读到时用这个初始值 ⇒ 默认「展示 ptt」
 static int g_showPotential = 1;
 static uint8_t g_awaken[g_char_num] = {0};
-static int g_konzetsu[3] = {0, 0, 0};
 static bool g_autoPlayLoaded = false;
 static bool g_showPotentialLoaded = false;
 static bool g_awakenLoaded = false;
-static bool g_konzetsuLoaded = false;
 
 // 取值 / 归档
 
@@ -54,11 +47,6 @@ int settingsIsShowPotential(void)
 int settingsIsAwakened(int id)
 {
     return (id >= 0 && id < g_char_num) ? g_awaken[id] : 0;
-}
-
-int settingsIsKonzetsuAny(void)
-{
-    return (g_konzetsu[0] || g_konzetsu[1] || g_konzetsu[2]) ? 1 : 0;
 }
 
 // 值变化后推给下游模块。两个 apply 都是幂等的，值没变直接返回。
@@ -129,21 +117,6 @@ namespace getPrefs
         // 缺键时默认展示（与 g_showPotential 的初值一致）。
         g_showPotential = gameGetBool(PREF_KEY_SHOWPOTENTIAL, 1);
     }
-
-    void Konzetsu()
-    {
-        if (g_konzetsuLoaded)
-            return;
-        g_konzetsuLoaded = true;
-        for (int i = 0; i < 3; ++i)
-        {
-            g_konzetsu[i] = gameGetBool(PREF_KEY_KONZETSU[i], 0);
-            konzetsuApply(i + 1, g_konzetsu[i]);
-        }
-#if enableSecurityHook && enableKonzetsuSecurityHook
-        securityApply(settingsIsKonzetsuAny());
-#endif
-    }
 }
 
 namespace setPrefs
@@ -177,12 +150,6 @@ namespace setPrefs
     void ShowPotential()
     {
         gameSetBool(PREF_KEY_SHOWPOTENTIAL, g_showPotential);
-    }
-
-    void Konzetsu()
-    {
-        for (int i = 0; i < 3; ++i)
-            gameSetBool(PREF_KEY_KONZETSU[i], g_konzetsu[i]);
     }
 }
 
@@ -372,211 +339,6 @@ static void installLoginHook()
     g_createUiNode = installTrampoline(g_base + OFF_CREATE_UI_NODE, (void *)&onCreateUiNode);
 }
 
-// 设置界面追加 Challenge 分类（I / II / III）
-
-namespace
-{
-    struct GameIntFuncImpl
-    {
-        void *const *vtable;
-        int index;
-        int (*fn)(int);
-        uint64_t pad;
-    };
-
-    struct GameIntFunction
-    {
-        GameIntFuncImpl impl;
-        void *bound; // SBO 时指向 &impl
-    };
-
-    static void *gameOperatorNew(size_t size)
-    {
-        static void *(*fn)(size_t) = nullptr;
-        static bool resolved = false;
-        if (!resolved)
-        {
-            resolved = true;
-            fn = reinterpret_cast<void *(*)(size_t)>(dlsym(RTLD_DEFAULT, "_Znwm"));
-        }
-        return fn ? fn(size) : nullptr;
-    }
-
-    static void funcDtorNoop(void *) {}
-    static void funcDestroyDealloc(void *self) { gameOperatorDelete(self); }
-
-    static void funcCloneInto(const void *src, void *dst)
-    {
-        memcpy(dst, src, sizeof(GameIntFuncImpl));
-    }
-
-    static void *funcCloneAlloc(const void *src)
-    {
-        void *dst = gameOperatorNew(sizeof(GameIntFuncImpl));
-        if (dst)
-            memcpy(dst, src, sizeof(GameIntFuncImpl));
-        return dst;
-    }
-
-    static int funcInvoke(void *self)
-    {
-        auto *f = static_cast<GameIntFuncImpl *>(self);
-        return f->fn(f->index);
-    }
-
-    static void *const kGameIntFuncVtable[12] = {
-        reinterpret_cast<void *>(&funcDtorNoop),
-        reinterpret_cast<void *>(&funcDtorNoop),
-        reinterpret_cast<void *>(&funcCloneAlloc),
-        reinterpret_cast<void *>(&funcCloneInto),
-        reinterpret_cast<void *>(&funcDtorNoop),
-        reinterpret_cast<void *>(&funcDestroyDealloc),
-        reinterpret_cast<void *>(&funcInvoke),
-        nullptr,
-        nullptr,
-        nullptr,
-        nullptr,
-        nullptr,
-    };
-
-    static void makeGameIntFunction(GameIntFunction *out, int index, int (*fn)(int))
-    {
-        memset(out, 0, sizeof(*out));
-        out->impl.vtable = kGameIntFuncVtable;
-        out->impl.index = index;
-        out->impl.fn = fn;
-        out->bound = &out->impl;
-    }
-
-    static int onKonzetsuGet(int index)
-    {
-        getPrefs::Konzetsu();
-        return (index >= 0 && index < 3) ? (g_konzetsu[index] ? 1 : 0) : 0;
-    }
-
-    static int onKonzetsuTap(int index)
-    {
-        if (index < 0 || index >= 3)
-            return 0;
-        g_konzetsu[index] = g_konzetsu[index] ? 0 : 1;
-        konzetsuApply(index + 1, g_konzetsu[index]);
-#if enableSecurityHook && enableKonzetsuSecurityHook
-        securityApply(settingsIsKonzetsuAny());
-#endif
-        setPrefs::Konzetsu();
-        return g_konzetsu[index] ? 1 : 0;
-    }
-
-    struct CategoryHeaderCtx
-    {
-        void *settingsDialog;
-        float height;
-    };
-
-    struct GameStrVec
-    {
-        GameStr *begin;
-        GameStr *end;
-        GameStr *cap;
-    };
-
-    struct GamePtrVec
-    {
-        void **begin;
-        void **end;
-        void **cap;
-    };
-
-    struct KonzetsuItemDesc
-    {
-        const char *titleMsgId;
-        const char *descMsgId;
-    };
-
-    constexpr KonzetsuItemDesc kKonzetsuItems[3] = {
-        {"Obscure Path", "Grow a sense\nfor the imperceptible"},
-        {"Twisting Path", "Slip free from time"},
-        {"Vast Path", "Reorient the world"},
-    };
-
-    Trampoline g_createMainContentBase;
-
-    static GameStr gameI18n(const char *msgid)
-    {
-        typedef GameStr (*PFN_I18n)(const char *);
-        return reinterpret_cast<PFN_I18n>(g_base + OFF_I18n)(msgid);
-    }
-
-    static void *onCreateMainContentBase(void *self, int flag)
-    {
-        typedef void *(*PFN_CreateMainContentBase)(void *, int);
-        void *listView = reinterpret_cast<PFN_CreateMainContentBase>(
-            g_createMainContentBase.cave)(self, flag);
-        if (!listView)
-            return listView;
-
-        getPrefs::Konzetsu();
-
-        // 添加 "Challenge" 分类头
-        CategoryHeaderCtx headerCtx = {self, 70.0f};
-        GameStr catTitle = gameI18n("Challenge");
-        reinterpret_cast<void (*)(CategoryHeaderCtx *, const GameStr *)>(
-            g_base + OFF_SettingsDialog_addCategoryHeader)(&headerCtx, &catTitle);
-        gameStrFree(&catTitle);
-
-        // 构造 {"Disabled", "Enabled"} 选项列表
-        GameStr opts[2] = {gameI18n("Disabled"), gameI18n("Enabled")};
-        GameStrVec optVec = {opts, opts + 2, opts + 2};
-
-        void *rows[3] = {nullptr, nullptr, nullptr};
-        typedef void *(*PFN_CreateOptionRow)(
-            const GameStr *, const GameStr *, const GameStr *,
-            GameIntFunction *, GameStrVec *, GameIntFunction *, int);
-        auto createRow = reinterpret_cast<PFN_CreateOptionRow>(
-            g_base + OFF_SettingsOptionRow_create);
-
-        ScopedGameStr emptyWarn("");
-        for (int i = 0; i < 3; ++i)
-        {
-            GameStr title = gameI18n(kKonzetsuItems[i].titleMsgId);
-            GameStr desc = gameI18n(kKonzetsuItems[i].descMsgId);
-
-            GameIntFunction getterFn;
-            GameIntFunction tapFn;
-            makeGameIntFunction(&getterFn, i, &onKonzetsuGet);
-            makeGameIntFunction(&tapFn, i, &onKonzetsuTap);
-
-            rows[i] = createRow(
-                &title, &desc, emptyWarn.get(),
-                &tapFn, &optVec, &getterFn, 0);
-
-            gameStrFree(&desc);
-            gameStrFree(&title);
-        }
-
-        gameStrFree(&opts[0]);
-        gameStrFree(&opts[1]);
-
-        GamePtrVec rowVec = {rows, rows + 3, rows + 3};
-        void *groupNode = reinterpret_cast<void *(*)(GamePtrVec *)>(
-            g_base + OFF_SettingsGroup_create)(&rowVec);
-        if (groupNode)
-        {
-            reinterpret_cast<void (*)(void *, void *)>(
-                g_base + OFF_ListView_pushBackCustomItem)(listView, groupNode);
-        }
-
-        return listView;
-    }
-} // namespace
-
-static void installChallengeCategoryHook()
-{
-    g_createMainContentBase = installTrampoline(
-        g_base + OFF_SettingsDialog_createMainContentBase,
-        reinterpret_cast<void *>(&onCreateMainContentBase));
-}
-
 void installSettingsHook()
 {
     forceOnlineVariantOfOurRows();
@@ -587,7 +349,6 @@ void installSettingsHook()
     (void)replaceFunction(g_base + OFF_SET_PTT_GET, (void *)&onShowPotentialGet);
     (void)replaceFunction(g_base + OFF_SET_PTT_TAP, (void *)&onShowPotentialTap);
 
-    installChallengeCategoryHook();
     installCreditsHook();
     installLoginHook();
 }

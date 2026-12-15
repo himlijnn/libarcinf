@@ -17,8 +17,11 @@ add_library(arcinf SHARED
     src/security.cpp
     src/potential.cpp
     src/audio.cpp
-    src/konzetsu.cpp
-    src/fakeOnline.cpp
+    src/fakeonline/core.cpp
+    src/fakeonline/ui.cpp
+    src/fakeonline/profile.cpp
+    src/fakeonline/result.cpp
+    src/fakeonline/course.cpp
 )
 
 target_include_directories(arcinf PRIVATE src)

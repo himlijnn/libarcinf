@@ -45,7 +45,6 @@ extern "C" __attribute__((visibility("default"))) jint JNICALL JNI_OnLoad(JavaVM
     installSettingsHook();
     installPotentialHook();
     installAutoplayHook();
-    installKonzetsuHook();
     installFakeOnlineHook();
 
 #if enableSecurityHook

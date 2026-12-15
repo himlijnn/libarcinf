@@ -287,6 +287,11 @@ void autoplayApply(int on)
     if (!g_base)
         return;
 
+#if enableSecurityHook
+    if (fakeOnlineIsInCourseMode())
+        on = 0;
+#endif
+
     if (!on)
         g_started_cnt = 0;
 
@@ -303,8 +308,13 @@ void autoplayApply(int on)
 
 int64_t onNoteScan(int64_t ctx, int64_t note)
 {
+#if enableSecurityHook
+    if (settingsIsAutoPlay() && !fakeOnlineIsInCourseMode())
+        tickLongNotes(static_cast<uintptr_t>(ctx));
+#else
     if (settingsIsAutoPlay())
         tickLongNotes(static_cast<uintptr_t>(ctx));
+#endif
 
     typedef int64_t (*PFN)(int64_t, int64_t);
     return reinterpret_cast<PFN>(g_ap_scan.cave)(ctx, note);

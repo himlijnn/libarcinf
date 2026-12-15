@@ -11,10 +11,11 @@ void installAutoplayHook();
 void installSecurityHook();
 void installPotentialHook();
 void installAudioHook();
-void installKonzetsuHook();
 void installFakeOnlineHook();
 int potentialCountBeyondScores(void);
 int potentialGetX1000(void);
+int potentialRefreshX1000(void);
+void potentialSetShownPtt(int ptt);
 
 struct SongBestScore
 {
@@ -37,7 +38,6 @@ namespace getPrefs
     void Awakened(void);
     void AutoPlay(void);
     void ShowPotential(void);
-    void Konzetsu(void);
 }
 
 namespace setPrefs
@@ -45,13 +45,12 @@ namespace setPrefs
     void Awakened(void);
     void AutoPlay(void);
     void ShowPotential(void);
-    void Konzetsu(void);
 }
 
 int settingsIsAutoPlay(void);
 int settingsIsShowPotential(void);
 int settingsIsAwakened(int id);
-int settingsIsKonzetsuAny(void);
+bool fakeOnlineIsInCourseMode(void);
 void settingsSetAwaken(int id, int on);
 bool fakeOnlineIsOnlineMode(void);
 void fakeOnlineLoadPresets(int out3[3]);
@@ -66,7 +65,6 @@ void autoplayApply(int on);
 void securityApply(int on);
 int securityIsNotSaved(void);
 void potentialOnToggled(int on);
-void konzetsuApply(int index, int on);
 void fakeOnlineSetupLoggedOutNetwork(void *root);
 void fakeOnlineOnLoggedOutNetworkLoaded(void *root);
 void fakeOnlineApplyToUserCell(void *panel, void *root);

@@ -17,12 +17,10 @@ static constexpr uint32_t kForceNotSavedInstruction = 0x52800029;
 
 static bool shouldForceNotSaved()
 {
+    if (fakeOnlineIsInCourseMode())
+        return false;
     if (settingsIsAutoPlay())
         return true;
-#if enableKonzetsuSecurityHook
-    if (settingsIsKonzetsuAny())
-        return true;
-#endif
     return false;
 }
 

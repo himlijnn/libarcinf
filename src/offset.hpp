@@ -6,7 +6,6 @@
 /* 编译选项 */
 
 #define enableSecurityHook true
-#define enableKonzetsuSecurityHook true
 #define enableFakeOnline true
 
 /* 常用字符串 */
@@ -50,6 +49,8 @@
 #define OFF_UserDefaultGetString 0x1560648
 #define OFF_UserDefaultSetBool 0xD161B0
 #define OFF_UserDefaultGetBool 0xF949A8
+#define OFF_UserDefaultSetInt 0x00FBF058
+#define OFF_UserDefaultGetInt 0x00C92688
 
 /* 设置界面 */
 
@@ -66,20 +67,6 @@
 #define OFF_SET_PTT_OFFLINE 0x159C570 // Unavailable Offline 分支
 #define OFF_SET_PTT_GET 0x19BF1E8     // 读 showPotential（cfg[0x10]）
 #define OFF_SET_PTT_TAP 0x18FB798     // 原实现走网络提交
-
-// SettingsDialog（Challenge 分类与选项行构造）
-#define OFF_SettingsDialog_createMainContentBase 0x159BFB4
-#define OFF_SettingsDialog_addCategoryHeader 0x99BE58
-#define OFF_SettingsOptionRow_create 0xF2F6A8
-#define OFF_SettingsGroup_create 0x13DAF84
-#define OFF_ListView_pushBackCustomItem 0xA14348
-#define OFF_I18n 0x1A8458C
-
-/* Konzetsu Challenge */
-
-#define OFF_Konzetsu_ObscurePath 0x1633B50                  // bl #0x149c80c (challenge == 1)
-#define OFF_LogicChart_setupNotesFromParsed_Warp 0x1765A1C  // bl #0x149c80c (challenge == 2)
-#define OFF_LogicChart_setupNotesFromParsed_Bound 0x1766698 // mov w26, w0 (challenge == 3)
 
 // 登录页 / 离线名片与用户名
 #define OFF_LoggedOutNetwork_init 0x1088078
@@ -101,6 +88,7 @@
 #define OFF_MainMenuScene_showLoggedInNetworkMenu 0x015C88D4
 #define OFF_MainMenuScene_showUserRegisterEnterName 0x007E1DC4
 #define OFF_MainMenuScene_init 0x007FD57C
+#define OFF_MainMenuScene_onEnter 0x01498B04
 #define OFF_Button_loadTextures 0x01597160
 #define OFF_ImageView_loadTexture 0x00EC4784
 #define OFF_CharacterManager_getInstance 0x015B9224
@@ -113,6 +101,10 @@
 #define OFF_AccountMgmt_deleteLambda 0x01123910
 #define OFF_AboutContents_downloadsSetEnabled 0x00F82DE8
 #define OFF_TopBar_memoriesClick 0x0091A49C
+#define OFF_TopBar_showPurchaseMemories 0x017EF43C
+#define OFF_TopBar_purchaseMemoryPack 0x0174E724
+#define OFF_TopBar_restorePurchasesClick 0x017206DC
+#define OFF_IAPManager_getFormattedPrice 0x01A99494
 #define OFF_IsAnyDialogOpen 0x00F28708
 #define OFF_Audio_playEffect 0x0145A73C
 #define OFF_DialogLayer_create 0x013A8784
@@ -136,6 +128,23 @@
 #define OFF_Anomaly_FractureRay_update 0x00E84140
 #define OFF_ResultScene_init 0x010D4188
 #define OFF_ResultScene_showSending 0x00EC5E10
+#define OFF_MainMenuScene_onCourseClick 0x010ABEF8
+#define OFF_MainMenuScene_courseBtnVtable 0x01C04F38
+#define OFF_CourseSelectScene_init 0x01571534
+#define OFF_OnlineManager_courseMeCb 0x014C9814
+#define OFF_OnlineManager_startCourse 0x00E2D2D8
+#define OFF_OnlineManager_courseTokenCb 0x010F7568
+#define OFF_OnlineManager_scoreSongCb 0x01115A48
+#define OFF_OnlineManager_purchaseStaminaFragCb 0x00EE3D34
+#define OFF_OnlineManager_purchaseStaminaCb 0x01984B2C
+#define OFF_User_getMemories 0x015B6F48
+#define OFF_ResultsCourseScene_init 0x01205250
+#define OFF_ResultsCourseScene_skipNullBtn 0x01205CCC
+#define OFF_ResultsCourseScene_syncClick 0x0118615C
+#define OFF_ResultsCourseScene_showContinue 0x01A6C7BC
+#define OFF_CourseSelect_skipDownloadCheck 0x008DDF58
+#define OFF_GameResult_getScore 0x0121E278
+#define OFF_GameResult_isClear 0x014A8D80
 #define OFF_Layer_ctor 0x019323B4
 #define OFF_LoadingLayer_vtablePtr 0x01C20EF8
 #define OFF_LoadingLayer_show 0x019675F8
@@ -189,7 +198,6 @@
 #define OFF_MakeRemoveSelf 0x12BFCFC        // RemoveSelf(bool cleanup)
 #define OFF_MakeCallFunc 0x17D6498          // CallFunc::create(const std::function<void()>&)
 #define OFF_SequenceCreate 0x935144         // Sequence::create(FiniteTimeAction*, ...)
-#define OFF_Node_stopAllActions 0x10CC6A0   // Node::stopAllActions()
 #define OFF_MakeMoveBy 0x9D5948             // MoveBy::create(const Vec2*, float)
 #define OFF_WrapAction 0x12AB874            // 动作包装（把 MoveBy 包成可参与 Spawn）
 #define OFF_SpawnCreate 0xCE07E4            // Spawn::create(FiniteTimeAction*, ...)
@@ -960,8 +968,9 @@ inline constexpr int g_char_num = (int)(sizeof(g_char_info) / sizeof(g_char_info
 
 /* 伪在线可配置常量 */
 
-#define FAKE_STAMINA_STR "12"
-#define FAKE_MEMORIES_STR "0"
+#define FAKE_INITIAL_STAMINA 12
+#define FAKE_INITIAL_MEMORIES 0
+#define FAKE_INITIAL_BYPASS_TICKET 0
 #define FAKE_USER_CODE "000000000"
 #define FAKE_MAX_FRIENDS 30
 #define FAKE_USER_ID 100000u                    // usually useless
@@ -974,7 +983,6 @@ inline constexpr int g_char_num = (int)(sizeof(g_char_info) / sizeof(g_char_info
 #define FAKE_SYNC_LOADING_MU 2
 #define FAKE_SYNC_LOADING_SIGMA 0.8
 #define FAKE_SYNC_LOADING_HALF_RANGE 0.5
-
 
 inline constexpr const char *g_all_banner_names[] = {
     "course_banner_1",
@@ -1024,3 +1032,39 @@ inline constexpr const char *g_all_banner_names[] = {
 
 inline constexpr int g_all_banner_count =
     static_cast<int>(sizeof(g_all_banner_names) / sizeof(g_all_banner_names[0]));
+
+struct CourseSongDef
+{
+    const char *songId;
+    int difficulty; // 0=PST, 1=PRS, 2=FTR, 3=BYD, 4=ETR
+};
+
+struct CourseDef
+{
+    const char *courseId;
+    const char *danName;
+    const char *courseName;
+    const char *rewardBanner;
+    int rewardFragments;
+    int rewardEtherDrops;
+    bool hiddenWhenLocked;
+    CourseSongDef songs[4];
+};
+
+inline constexpr CourseDef kCourseDefs[] = {
+    {"1", "Phase 1", "First Step in a New World", "course_banner_1", 300, 0, false, {{"inkarusi", 1}, {"snowwhite", 1}, {"sakurafubuki", 1}, {"purgatorium", 1}}},
+    {"2", "Phase 2", "Swept up in a Heartbeat", "course_banner_2", 400, 0, false, {{"vexaria", 2}, {"clotho", 2}, {"brandnewworld", 2}, {"oblivia", 2}}},
+    {"3", "Phase 3", "Unceasing Spirit", "course_banner_3", 500, 0, false, {{"suomi", 2}, {"grimheart", 2}, {"bookmaker", 2}, {"avril", 2}}},
+    {"4", "Phase 4", "The Eternal Realm of Light", "course_banner_4", 600, 0, false, {{"gekka", 2}, {"solitarydream", 2}, {"kanagawa", 2}, {"iconoclast", 2}}},
+    {"5", "Phase 5", "The Brutality of Glass", "course_banner_5", 700, 0, false, {{"faintlight", 2}, {"eveninginscarlet", 2}, {"kyogenkigo", 2}, {"blrink", 2}}},
+    {"6", "Phase 6", "In Grief and Great Delight", "course_banner_6", 800, 0, false, {{"vindication", 2}, {"heartjackin", 2}, {"ascent", 2}, {"macromod", 2}}},
+    {"7", "Phase 7", "On Fate's Approach", "course_banner_7", 900, 0, false, {{"galaxyfriends", 2}, {"neokosmo", 2}, {"conflict", 2}, {"redolentshape", 2}}},
+    {"8", "Phase 8", "The Disfigured Flow of Time", "course_banner_8", 1000, 0, false, {{"corruption", 2}, {"neowings", 2}, {"valhallazero", 2}, {"izana", 2}}},
+    {"9", "Phase 9", "Ego's Demise", "course_banner_9", 1000, 10, false, {{"felis", 2}, {"lightningscrew", 2}, {"seclusion", 2}, {"livefastdieyoung", 2}}},
+    {"10", "Phase 10", "A Torrent of Light and Conflict", "course_banner_10", 1000, 10, false, {{"cyaegha", 2}, {"divinelight", 2}, {"dantalion", 2}, {"aegleseeker", 2}}},
+    {"11", "Phase 11", "Radiant Genesis", "course_banner_11", 2000, 20, false, {{"infinitestrife", 3}, {"grievouslady", 2}, {"fractureray", 2}, {"tempestissimo", 3}}},
+    {"12", "Phase 12", "Irruption of New Color", "course_banner_12", 2000, 20, false, {{"abstrusedilemma", 2}, {"worldender", 3}, {"alterego", 4}, {"designant", 3}}},
+};
+
+inline constexpr int kCourseDefCount =
+    static_cast<int>(sizeof(kCourseDefs) / sizeof(kCourseDefs[0]));

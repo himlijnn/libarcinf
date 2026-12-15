@@ -849,6 +849,21 @@ int potentialGetX1000(void)
     return (v == -2) ? -1 : v;
 }
 
+int potentialRefreshX1000(void)
+{
+    if (!showPotentialOn())
+        return -1;
+    pttInvalidate();
+    const int v = pttGetX1000();
+    return (v == -2) ? -1 : v;
+}
+
+void potentialSetShownPtt(int ptt)
+{
+    if (ptt >= 0)
+        g_shownPtt = ptt;
+}
+
 bool potentialGetSongBestScore(const char *songId, int difficulty, SongBestScore &out)
 {
     if (!songId || songId[0] == 0 || !loadSqlite())

@@ -109,6 +109,18 @@ inline void gameSetBool(const char *key, int value)
     reinterpret_cast<PFN>(g_base + OFF_UserDefaultSetBool)(nullptr, key, value ? 1 : 0);
 }
 
+inline int gameGetInt(const char *key, int def)
+{
+    typedef int (*PFN)(void *, const char *, int);
+    return reinterpret_cast<PFN>(g_base + OFF_UserDefaultGetInt)(nullptr, key, def);
+}
+
+inline void gameSetInt(const char *key, int value)
+{
+    typedef void (*PFN)(void *, const char *, int);
+    reinterpret_cast<PFN>(g_base + OFF_UserDefaultSetInt)(nullptr, key, value);
+}
+
 // 读字符串；返回值复制进 out，调用方不持有游戏侧内存。
 inline void gameGetString(const char *key, const char *def, char *out, size_t outSize)
 {
