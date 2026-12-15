@@ -16,7 +16,7 @@ namespace
     static constexpr char PREF_KEY_OFFLINE_USERNAME[] = "fakeUsername";
     static constexpr char PREF_KEY_OFFLINE_BANNER[] = "fakeBanner";
     static constexpr char PREF_KEY_OFFLINE_PRESETS[] = "fakeCharPresets";
-    static constexpr char PREF_KEY_OFFLINE_AVATAR[] = "fakeAvatarChar";
+    static constexpr char PREF_KEY_OFFLINE_AVATAR[] = "fakeCharAvatar";
     static constexpr char PREF_KEY_PROFILE_VISIBILITY[] = "fakeProfileVisibility";
     static constexpr char PREF_KEY_PROFILE_SHOW_PTT[] = "fakeProfilePotential";
     constexpr size_t kVtSetEnabled = 1368; // 0x558
@@ -1623,6 +1623,17 @@ static void onRankingLayerOnTabClicked(void *fnObj)
         swapped = true;
     }
     reinterpret_cast<void (*)(void *)>(g_rankingLayerOnTabClicked.cave)(fnObj);
+    if (isFakeOnline() && fnObj)
+    {
+        void *rankingLayer = *reinterpret_cast<void *const *>(static_cast<const char *>(fnObj) + 0x08);
+        if (rankingLayer)
+        {
+            int state = *reinterpret_cast<const int *>(static_cast<const char *>(rankingLayer) + 0x3F4);
+            static const char *const kScTypes[4] = {"global", "rank", "friend", "none"};
+            if (state >= 0 && state < 4)
+                gameSetString("on_sc_type", kScTypes[state]);
+        }
+    }
     if (swapped)
         *userSlot = origUser;
 }
