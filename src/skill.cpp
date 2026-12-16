@@ -197,29 +197,6 @@ __attribute__((used)) static uintptr_t g_calcRewards_cave __asm__("g_calcRewards
 __attribute__((used)) static uintptr_t g_charSelectLoadPresets_cave __asm__("g_charSelectLoadPresets_cave") = 0;
 __attribute__((used)) static uintptr_t g_charSelectLoadPresets_done __asm__("g_charSelectLoadPresets_done") = 0;
 
-static void skillLog(const char *fmt, ...)
-{
-    typedef int (*PFN_Log)(int, const char *, const char *, ...);
-    static PFN_Log fn = nullptr;
-    if (!fn)
-    {
-        fn = reinterpret_cast<PFN_Log>(dlsym(RTLD_DEFAULT, "__android_log_print"));
-        if (!fn)
-        {
-            if (void *h = dlopen("liblog.so", RTLD_LAZY))
-                fn = reinterpret_cast<PFN_Log>(dlsym(h, "__android_log_print"));
-        }
-    }
-    if (!fn)
-        return;
-    char buf[256];
-    va_list ap;
-    va_start(ap, fmt);
-    vsnprintf(buf, sizeof(buf), fmt, ap);
-    va_end(ap);
-    fn(4, "arcinf", "%s", buf);
-}
-
 static void applyCharStats(int64_t obj, int cid)
 {
     if (!obj)
@@ -308,8 +285,6 @@ __attribute__((used)) extern "C" void skillPrepCalcRewards(void *ch)
     if (ch)
         applyCharStats(reinterpret_cast<int64_t>(ch), cid);
     skillApplyActiveCharStats();
-    float f = ch ? *reinterpret_cast<float *>(reinterpret_cast<uintptr_t>(ch) + 0xAC) : -1.0f;
-    skillLog("skillPrepCalcRewards ch=%p cid=%d frag=%.1f", ch, cid, f);
 }
 
 __attribute__((naked)) static void onRenderCharUIOnlineBranch(void)
@@ -378,9 +353,6 @@ static bool onRewardInit(void *self, void *playAward, int a2, int isOnline, int 
         isOnline = 1;
         skillApplyActiveCharStats();
     }
-    float mult = playAward ? *reinterpret_cast<float *>(reinterpret_cast<uintptr_t>(playAward) + 0x24) : -1.0f;
-    skillLog("onRewardInit self=%p playAward=%p isOnline=%d mode=%d fragMult=%.3f",
-             self, playAward, isOnline, mode, mult);
     return reinterpret_cast<bool (*)(void *, void *, int, int, int, int, void *)>(
         g_rewardInit.cave)(self, playAward, a2, isOnline, mode, a5, a6);
 }

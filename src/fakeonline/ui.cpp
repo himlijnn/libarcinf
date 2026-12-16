@@ -275,6 +275,12 @@ namespace fakeonline
                 gameSetString(PREF_KEY_OFFLINE_AVATAR, "");
                 gameSetBool(PREF_KEY_PROFILE_VISIBILITY, 0);
                 gameSetBool(PREF_KEY_PROFILE_SHOW_PTT, 1);
+                gameSetInt(PREF_KEY_COURSE_BYPASS_TICKET, FAKE_INITIAL_BYPASS_TICKET);
+                gameSetInt(PREF_KEY_MEMORIES, FAKE_INITIAL_MEMORIES);
+                gameSetInt(PREF_KEY_STAMINA, FAKE_INITIAL_STAMINA);
+                gameSetString(PREF_KEY_STAMINA_TS, "");
+                gameSetString(PREF_KEY_NEXT_FRAG_STAM_TS, "");
+                g_fakeUserInited = false;
                 skillSyncChar101Username("");
             }
         }

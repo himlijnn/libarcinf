@@ -519,8 +519,10 @@ namespace fakeonline
                 const char *cid = gameStrText(courseId);
                 if (cid && cid[0])
                     snprintf(g_activeCourseId, sizeof(g_activeCourseId), "%s", cid);
-                g_pendingCourseConsumeStamina = (useBypass == 0);
-                g_pendingCourseUseBypass = (useBypass != 0);
+                const char *tokenText = a3 ? gameStrText(reinterpret_cast<const GameStr *>(a3)) : "";
+                const bool isNewCourse = (!tokenText || tokenText[0] == 0);
+                g_pendingCourseConsumeStamina = isNewCourse && (useBypass == 0);
+                g_pendingCourseUseBypass = isNewCourse && (useBypass != 0);
             }
             ScopedCourseSpoof spoof(true);
             reinterpret_cast<void (*)(void *, const GameStr *, void *, void *, int, const void *)>(
