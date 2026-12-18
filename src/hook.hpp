@@ -12,6 +12,7 @@ void installSecurityHook();
 void installPotentialHook();
 void installAudioHook();
 void installFakeOnlineHook();
+void installNextstageHook();
 int potentialCountBeyondScores(void);
 int potentialGetX1000(void);
 int potentialRefreshX1000(void);

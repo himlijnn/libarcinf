@@ -32,6 +32,15 @@ namespace fakeonline
     extern char g_username[32];
     extern char g_banner[128];
 
+    inline const char *displayUsername()
+    {
+#if enableFakeUsername
+        return g_username;
+#else
+        return USERNAME_FALLBACK;
+#endif
+    }
+
     extern void *g_mainMenuScene;
     extern void *g_loggedOutSideDialog;
     extern void *g_lastTopBar;

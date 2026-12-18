@@ -578,16 +578,21 @@ __attribute__((used)) static FakeUserSlot g_fake_user __asm__("g_fake_user") =
     []() constexpr
 {
     FakeUserSlot slot = {};
-    constexpr size_t n = sizeof(CHAR101USERNAME) - 1;
+    constexpr size_t n = sizeof(USERNAME_FALLBACK) - 1;
     slot.name[0] = static_cast<uint8_t>(n << 1);
     for (size_t i = 0; i < n; i++)
-        slot.name[1 + i] = static_cast<uint8_t>(CHAR101USERNAME[i]);
+        slot.name[1 + i] = static_cast<uint8_t>(USERNAME_FALLBACK[i]);
     return slot;
 }();
 
 void skillSyncChar101Username(const char *name)
 {
-    const char *src = (name && name[0]) ? name : CHAR101USERNAME;
+#if enableFakeUsername
+    const char *src = (name && name[0]) ? name : USERNAME_FALLBACK;
+#else
+    (void)name;
+    const char *src = USERNAME_FALLBACK;
+#endif
     size_t len = __builtin_strlen(src);
     if (len > 22)
         len = 22;

@@ -6,14 +6,15 @@
 /* 编译选项 */
 
 #define enableSecurityHook true
-#define enableFakeOnline true
+#define enableFakeOnlineHook true
+#define enableFakeUsername true
 
 /* 常用字符串 */
 
 #define TARGET "libcocos2dcpp.so"
 #define ASSETS_DIR "/sdcard/arcinf/assets/"
 #define PACKAGE_NAME "moe.inf.arc"
-#define CHAR101USERNAME " " // 101 号角色技能离线时显示的用户名
+#define USERNAME_FALLBACK " "
 
 /* 基础功能 */
 

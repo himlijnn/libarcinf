@@ -17,6 +17,7 @@ add_library(arcinf SHARED
     src/security.cpp
     src/potential.cpp
     src/audio.cpp
+    src/nextstage.cpp
     src/fakeonline/core.cpp
     src/fakeonline/ui.cpp
     src/fakeonline/profile.cpp

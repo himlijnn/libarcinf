@@ -427,6 +427,7 @@ namespace fakeonline
 
 void fakeOnlineApplyToUserCell(void *self, void *root)
 {
+#if enableFakeOnlineHook
     if (!root)
         return;
     if (self)
@@ -443,8 +444,12 @@ void fakeOnlineApplyToUserCell(void *self, void *root)
     {
         if (void *nameNode = childByName(root, "username"))
         {
-            fakeonline::setLabel(nameNode, fakeonline::g_username);
+            fakeonline::setLabel(nameNode, fakeonline::displayUsername());
             fakeonline::setNodeVisible(nameNode, 1);
         }
     }
+#else
+    (void)self;
+    (void)root;
+#endif
 }

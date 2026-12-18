@@ -529,11 +529,7 @@ namespace fakeonline
         GameStr onGetFormattedPrice(void *self, int amount)
         {
             if (isFakeOnline())
-            {
-                GameStr out{};
-                gameStrInit(&out, "0.00");
-                return out;
-            }
+                return reinterpret_cast<GameStr (*)(const char *)>(g_base + OFF_Localize)("Free");
             return reinterpret_cast<GameStr (*)(void *, int)>(g_iapGetFormattedPrice.cave)(self, amount);
         }
 
@@ -671,12 +667,13 @@ namespace fakeonline
 
     void installUiHooks()
     {
-        g_showNetworkMenu = installTrampoline(
-            g_base + OFF_MainMenuScene_showNetworkMenu,
-            reinterpret_cast<void *>(&onMainMenuShowNetworkMenu));
         g_loggedOutNetworkInit = installTrampoline(
             g_base + OFF_LoggedOutNetwork_init,
             reinterpret_cast<void *>(&onLoggedOutNetworkInit));
+#if enableFakeOnlineHook
+        g_showNetworkMenu = installTrampoline(
+            g_base + OFF_MainMenuScene_showNetworkMenu,
+            reinterpret_cast<void *>(&onMainMenuShowNetworkMenu));
         g_loggedInNetworkInit = installTrampoline(
             g_base + OFF_LoggedInNetwork_init,
             reinterpret_cast<void *>(&onLoggedInNetworkInit));
@@ -751,6 +748,7 @@ namespace fakeonline
                                              return;
                                          reinterpret_cast<void (*)(void *)>(g_onlineManagerLogout.cave)(self);
                                      }));
+#endif
     }
 } // namespace fakeonline
 
@@ -761,7 +759,7 @@ void fakeOnlineSetupLoggedOutNetwork(void *root)
 
     fakeonline::loadPrefs();
 
-#if enableFakeOnline
+#if enableFakeOnlineHook
     if (void *loginBtn = childByName(root, "login_button"))
     {
         fakeonline::setNodeVisible(loginBtn, 1);

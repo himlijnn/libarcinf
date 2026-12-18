@@ -141,8 +141,12 @@ namespace fakeonline
 
     bool isFakeOnline()
     {
+#if enableFakeOnlineHook
         loadPrefs();
         return g_fakeOnline && g_username[0] != 0;
+#else
+        return false;
+#endif
     }
 
     void loadPresets()
@@ -272,7 +276,7 @@ namespace fakeonline
             *reinterpret_cast<void *const **>(g_fakeUser) = kFakeUserVtable;
             *reinterpret_cast<uint32_t *>(g_fakeUser + 0x08) = FAKE_USER_ID;
             gameStrInit(codeStr, FAKE_USER_CODE);
-            gameStrInit(nameStr, g_username);
+            gameStrInit(nameStr, displayUsername());
             *reinterpret_cast<GameStr **>(g_fakeUser + 0x60) = g_allBannerStrs;
             *reinterpret_cast<GameStr **>(g_fakeUser + 0x68) = g_allBannerStrs + g_all_banner_count;
             *reinterpret_cast<GameStr **>(g_fakeUser + 0x70) = g_allBannerStrs + g_all_banner_count;
@@ -296,7 +300,7 @@ namespace fakeonline
             *reinterpret_cast<int **>(g_fakeUser + 0xF8) = g_presets + 3;
             *reinterpret_cast<int **>(g_fakeUser + 0x100) = g_presets + 3;
             gameStrFree(nameStr);
-            gameStrInit(nameStr, g_username);
+            gameStrInit(nameStr, displayUsername());
             gameStrFree(strC0);
             gameStrInit(strC0, g_banner);
         }
@@ -703,39 +707,59 @@ bool fakeOnlineIsOnlineMode(void)
 
 void fakeOnlineLoadPresets(int out3[3])
 {
+#if enableFakeOnlineHook
     fakeonline::loadPresets();
     out3[0] = fakeonline::g_presets[0];
     out3[1] = fakeonline::g_presets[1];
     out3[2] = fakeonline::g_presets[2];
+#else
+    out3[0] = -1;
+    out3[1] = -1;
+    out3[2] = -1;
+#endif
 }
 
 void fakeOnlineSavePresets(const int in3[3])
 {
+#if enableFakeOnlineHook
     fakeonline::g_presets[0] = in3[0];
     fakeonline::g_presets[1] = in3[1];
     fakeonline::g_presets[2] = in3[2];
     fakeonline::g_presetsLoaded = true;
     fakeonline::savePresets();
+#else
+    (void)in3;
+#endif
 }
 
 int fakeOnlineLoadAvatar(void)
 {
+#if enableFakeOnlineHook
     fakeonline::loadAvatar();
     return fakeonline::g_avatarId;
+#else
+    return -1;
+#endif
 }
 
 void fakeOnlineSaveAvatar(int charId)
 {
+#if enableFakeOnlineHook
     fakeonline::g_avatarId = charId;
     fakeonline::g_avatarLoaded = true;
     fakeonline::saveAvatar();
+#else
+    (void)charId;
+#endif
 }
 
 void installFakeOnlineHook()
 {
     fakeonline::installUiHooks();
+#if enableFakeOnlineHook
     fakeonline::installProfileHooks();
     fakeonline::installResultHooks();
     fakeonline::installCourseHooks();
     fakeonline::anomaly::installHooks();
+#endif
 }

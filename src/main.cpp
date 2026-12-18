@@ -14,6 +14,7 @@ static bool safeModuleBase()
     return g_base != 0;
 }
 
+#if enableFakeOnlineHook
 struct StaticPatch
 {
     uintptr_t offset;
@@ -29,6 +30,7 @@ static void applyStaticPatches()
     for (const auto &p : kStaticPatches)
         patchWord(g_base + p.offset, p.word);
 }
+#endif
 
 extern "C" __attribute__((visibility("default"))) jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved)
 {
@@ -38,13 +40,16 @@ extern "C" __attribute__((visibility("default"))) jint JNICALL JNI_OnLoad(JavaVM
     if (!safeModuleBase())
         return JNI_VERSION_1_6;
 
+#if enableFakeOnlineHook
     applyStaticPatches();
+#endif
     installSkillHook();
     installAudioHook();
     installVideoHook();
     installSettingsHook();
     installPotentialHook();
     installAutoplayHook();
+    installNextstageHook();
     installFakeOnlineHook();
 
 #if enableSecurityHook

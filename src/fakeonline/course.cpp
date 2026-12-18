@@ -832,5 +832,9 @@ namespace fakeonline
 
 bool fakeOnlineIsInCourseMode(void)
 {
+#if enableFakeOnlineHook
     return fakeonline::g_inCourseMode;
+#else
+    return false;
+#endif
 }
