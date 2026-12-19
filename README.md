@@ -24,9 +24,9 @@ libarcinf.so dynamically modifies libcocos2dcpp.so and supports:
 - Toggle character awakening state offline
 - Rework video resource paths
 - Full potential system!
-- Konzetsu challenges
 - More settings
 - Fake online mode
+- Next Stage startup
 - ……
 
 The repository only keeps offsets for the latest game version.
