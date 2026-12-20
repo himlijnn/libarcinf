@@ -454,7 +454,7 @@ namespace fakeonline
         {
             memset(g_fakeUser, 0, sizeof(g_fakeUser));
             *reinterpret_cast<void *const **>(g_fakeUser) = kFakeUserVtable;
-            *reinterpret_cast<uint32_t *>(g_fakeUser + 0x08) = FAKE_USER_ID;
+            *reinterpret_cast<int32_t *>(g_fakeUser + 0x08) = FAKE_USER_ID;
             gameStrInit(codeStr, FAKE_USER_CODE);
             gameStrInit(nameStr, displayUsername());
             *reinterpret_cast<GameStr **>(g_fakeUser + 0x60) = g_allBannerStrs;
@@ -472,7 +472,7 @@ namespace fakeonline
         }
         else
         {
-            *reinterpret_cast<uint32_t *>(g_fakeUser + 0x08) = FAKE_USER_ID;
+            *reinterpret_cast<int32_t *>(g_fakeUser + 0x08) = FAKE_USER_ID;
             g_fakeUser[0x108] = g_profileVisibility ? 1 : 0;
             g_fakeUser[0x109] = 1;
             loadPresets();
@@ -488,6 +488,20 @@ namespace fakeonline
         *reinterpret_cast<double *>(g_fakeUser + 0x50) = getFakeBeyondBoostGauge();
         *reinterpret_cast<int *>(g_fakeUser + 0x134) = 130;
         syncFakeUserStamina();
+        if (void *cm = reinterpret_cast<void *(*)()>(g_base + OFF_CharacterManager_getInstance)())
+        {
+            void *ch = *reinterpret_cast<void *const *>(static_cast<const char *>(cm) + 0x58);
+            if (!ch)
+                ch = *reinterpret_cast<void *const *>(static_cast<const char *>(cm) + 0x68);
+            if (ch)
+            {
+                const auto *chBytes = static_cast<const uint8_t *>(ch);
+                *reinterpret_cast<int *>(g_fakeUser + 0x40) =
+                    *reinterpret_cast<const int *>(chBytes + 0xC);
+                g_fakeUser[0xB8] = chBytes[0xC9];
+                g_fakeUser[0xB9] = chBytes[0xCA];
+            }
+        }
     }
 
     namespace
@@ -787,14 +801,6 @@ namespace fakeonline
     void syncFakeUserCharacter(void *srcUser, bool preferAvatar)
     {
         prepareFakeOnlineUser();
-        if (srcUser && srcUser != g_fakeUser)
-        {
-            *reinterpret_cast<int *>(g_fakeUser + 0x40) =
-                *reinterpret_cast<const int *>(static_cast<const char *>(srcUser) + 0x40);
-            g_fakeUser[0xB8] = static_cast<const uint8_t *>(srcUser)[0xB8];
-            g_fakeUser[0xB9] = static_cast<const uint8_t *>(srcUser)[0xB9];
-            return;
-        }
 
         auto getCm = reinterpret_cast<void *(*)()>(g_base + OFF_CharacterManager_getInstance);
         if (void *cm = getCm ? getCm() : nullptr)
@@ -828,7 +834,16 @@ namespace fakeonline
                     *reinterpret_cast<const int *>(chBytes + 0xC);
                 g_fakeUser[0xB8] = chBytes[0xC9];
                 g_fakeUser[0xB9] = chBytes[0xCA];
+                return;
             }
+        }
+
+        if (srcUser && srcUser != g_fakeUser)
+        {
+            *reinterpret_cast<int *>(g_fakeUser + 0x40) =
+                *reinterpret_cast<const int *>(static_cast<const char *>(srcUser) + 0x40);
+            g_fakeUser[0xB8] = static_cast<const uint8_t *>(srcUser)[0xB8];
+            g_fakeUser[0xB9] = static_cast<const uint8_t *>(srcUser)[0xB9];
         }
     }
 

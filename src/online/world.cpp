@@ -878,12 +878,17 @@ namespace fakeonline
 
                 if (void *cm = reinterpret_cast<void *(*)()>(g_base + OFF_CharacterManager_getInstance)())
                 {
-                    int charId = *reinterpret_cast<const int32_t *>(static_cast<const char *>(cm) + 0x60);
-                    if (void **uSlot = onlineUserSlot(); uSlot && *uSlot)
-                        *reinterpret_cast<int32_t *>(static_cast<char *>(*uSlot) + 0x88) = charId;
+                    int charId = -1;
+                    if (void *ch = *reinterpret_cast<void *const *>(static_cast<const char *>(cm) + 0x58))
+                        charId = *reinterpret_cast<const int32_t *>(static_cast<const char *>(ch) + 0xC);
+                    if (charId >= 0)
+                    {
+                        if (void **uSlot = onlineUserSlot(); uSlot && *uSlot)
+                            *reinterpret_cast<int32_t *>(static_cast<char *>(*uSlot) + 0x88) = charId;
+                    }
                 }
                 skillApplyActiveCharStats();
-                prepareFakeOnlineUser();
+                syncFakeUserCharacter(nullptr);
                 return;
             }
             reinterpret_cast<void (*)(void *)>(g_charSelectExit.cave)(self);

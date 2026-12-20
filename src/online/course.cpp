@@ -602,7 +602,7 @@ namespace fakeonline
                 char json[256];
                 int len = snprintf(
                     json, sizeof(json),
-                    "{\"success\":true,\"value\":{\"user_id\":1000001,\"stamina\":%d,"
+                    "{\"success\":true,\"value\":{\"user_id\":-1,\"stamina\":%d,"
                     "\"max_stamina_ts\":%lld,\"next_fragstam_ts\":%lld,\"world_mode_locked_end_ts\":-1}}",
                     getFakeUserStamina(),
                     static_cast<long long>(getFakeUserMaxStaminaTs()),
@@ -631,7 +631,7 @@ namespace fakeonline
                     setFakeWorldLockedEndTs(-1);
                     len = snprintf(
                         json, sizeof(json),
-                        "{\"success\":true,\"value\":{\"user_id\":1000001,\"stamina\":%d,"
+                        "{\"success\":true,\"value\":{\"user_id\":-1,\"stamina\":%d,"
                         "\"max_stamina_ts\":%lld,\"ticket\":%d,\"world_mode_locked_end_ts\":-1}}",
                         getFakeUserStamina(),
                         static_cast<long long>(getFakeUserMaxStaminaTs()),

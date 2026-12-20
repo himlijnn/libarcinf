@@ -1077,7 +1077,6 @@ inline constexpr int g_char_num = (int)(sizeof(g_char_info) / sizeof(g_char_info
 #define FAKE_INITIAL_BYPASS_TICKET 0
 #define FAKE_USER_CODE "000000000"
 #define FAKE_MAX_FRIENDS 30
-#define FAKE_USER_ID 100000u                    // usually useless
 #define FAKE_OFFLINE_EMAIL "contact@lowiro.com" // usually useless
 
 #define FAKE_SENDING_DELAY_MU 1.6
@@ -1087,6 +1086,8 @@ inline constexpr int g_char_num = (int)(sizeof(g_char_info) / sizeof(g_char_info
 #define FAKE_SYNC_LOADING_MU 2
 #define FAKE_SYNC_LOADING_SIGMA 0.8
 #define FAKE_SYNC_LOADING_HALF_RANGE 0.5
+
+#define FAKE_USER_ID (-1)
 
 inline constexpr const char *g_all_banner_names[] = {
     "course_banner_1",
