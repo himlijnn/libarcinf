@@ -22,7 +22,7 @@ struct StaticPatch
 };
 
 static constexpr StaticPatch kStaticPatches[] = {
-    {0x016BD394, 0x52800020}, // mov w0, #1（预设槽位读取绕过登录）
+    {OFF_CharacterSelect_presetBypassLogin, 0x52800020},
 };
 
 static void applyStaticPatches()
@@ -43,6 +43,7 @@ extern "C" __attribute__((visibility("default"))) jint JNICALL JNI_OnLoad(JavaVM
 #if enableFakeOnlineHook
     applyStaticPatches();
 #endif
+
     installSkillHook();
     installAudioHook();
     installVideoHook();

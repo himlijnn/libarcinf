@@ -14,6 +14,8 @@
 #include "game.hpp"
 #include "hook.hpp"
 #include "offset.hpp"
+#include "online/shared.hpp"
+#include "../shared.hpp"
 #include "trampoline.hpp"
 
 static const char *st3Path(void)
@@ -401,6 +403,8 @@ int potentialCountBeyondScores(void)
 // 潜伏开关：读档 + 判断是否启用（getPrefs 是懒加载，必须先调）
 static bool showPotentialOn(void)
 {
+    if (!fakeOnlineIsOnlineMode())
+        return false;
     getPrefs::ShowPotential();
     return settingsIsShowPotential() != 0;
 }
@@ -414,6 +418,7 @@ typedef bool (*PFN_TopBarInit)(void *self, void *name, int a2, int a3, int a4, v
 static Trampoline g_panel;
 static Trampoline g_offlineResult;
 static Trampoline g_topBarInit;
+static Trampoline g_nativeShowRatingChange;
 
 // TopBar 实例（onTopBarInit 里捕获）。RatingChange 挂到它上面，层级/坐标天然正确
 static void *g_topBar = nullptr;
@@ -699,6 +704,9 @@ void potentialOnToggled(int on)
     pttInvalidate();
     g_pendingValid = false;
 
+    if (!fakeOnlineIsOnlineMode())
+        return;
+
     void *panel = g_lastPanel;
     if (!panel)
         return;
@@ -732,11 +740,13 @@ void potentialOnToggled(int on)
 // 算出值：填真实 ptt。
 static uintptr_t onPanel(void *self)
 {
-    if (!self)
+    if (!self || !fakeOnlineIsOnlineMode())
         return reinterpret_cast<PFN_Panel>(g_panel.cave)(self);
 
     const int kind = *reinterpret_cast<int *>(static_cast<char *>(self) + kOffCellKind);
     if (kind != kKindOnline && kind != kKindOffline)
+        return reinterpret_cast<PFN_Panel>(g_panel.cave)(self);
+    if (fakeOnlineIsInWorldMode() && kind == kKindOffline)
         return reinterpret_cast<PFN_Panel>(g_panel.cave)(self);
 
     const bool ours = (pttContainerOf(self) != nullptr);
@@ -807,7 +817,7 @@ static void onOfflineResult(void *scene, int flag)
 
     reinterpret_cast<PFN_OfflineResult>(g_offlineResult.cave)(scene, flag);
 
-    if (!showPotentialOn() || securityIsNotSaved())
+    if (!fakeOnlineIsOnlineMode() || !showPotentialOn() || securityIsNotSaved())
     {
         g_pendingValid = false;
         return;
@@ -864,6 +874,17 @@ void potentialSetShownPtt(int ptt)
         g_shownPtt = ptt;
 }
 
+double potentialGetPlayRating(const char *songId, int difficulty, int score, int clearType)
+{
+    if (!songId || !songId[0] || score <= 0)
+        return 0.0;
+    const int constantX10 = lookupConstantX10(songId, difficulty);
+    if (constantX10 <= 0)
+        return 0.0;
+    const int64_t unit = playPttUnit(constantX10, score, clearType);
+    return static_cast<double>(unit) / static_cast<double>(kUnit);
+}
+
 bool potentialGetSongBestScore(const char *songId, int difficulty, SongBestScore &out)
 {
     if (!songId || songId[0] == 0 || !loadSqlite())
@@ -911,9 +932,18 @@ bool potentialGetSongBestScore(const char *songId, int difficulty, SongBestScore
     return found;
 }
 
+static void onNativeShowRatingChange(void *self, int delta)
+{
+    if (!fakeOnlineIsOnlineMode() || securityIsNotSaved())
+        return;
+    reinterpret_cast<void (*)(void *, int)>(g_nativeShowRatingChange.cave)(self, delta);
+}
+
 void installPotentialHook()
 {
     g_panel = installTrampoline(g_base + OFF_RatingPanel, (void *)&onPanel);
     g_offlineResult = installTrampoline(g_base + OFF_OfflineResult, (void *)&onOfflineResult);
     g_topBarInit = installTrampoline(g_base + OFF_TopBarInit, (void *)&onTopBarInit);
+    g_nativeShowRatingChange = installTrampoline(
+        g_base + OFF_TopBar_showRatingChange, (void *)&onNativeShowRatingChange);
 }

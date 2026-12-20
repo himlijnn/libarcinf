@@ -1,7 +1,9 @@
-// 结算 Sending... / 选曲页左侧排行榜 / 异象在线触发
+﻿// 结算 Sending... / 选曲页左侧排行榜 / 异象在线触发
 
-#include "fakeonline/shared.hpp"
+#include "online/shared.hpp"
+#include "../shared.hpp"
 
+#include <algorithm>
 #include <cstring>
 
 namespace fakeonline
@@ -12,14 +14,47 @@ namespace fakeonline
         Trampoline g_onlineManagerFetchScores;
         Trampoline g_rankingLayerSetSong;
         Trampoline g_rankingLayerOnTabClicked;
+        Trampoline g_gameResultCreate;
+        void *g_lastGameResult = nullptr;
+        bool g_inFakeFetchScores = false;
+
+        void *onGameResultCreate(
+            int a0, int a1, float f2,
+            int a3, int a4, int a5, int a6, int a7, int a8,
+            int64_t a9, const GameStr *a10, int a11, int a12,
+            void *a13, void *a14, uint8_t a15, int64_t a16, uint8_t a17, void *a18)
+        {
+            typedef void *(*PFN_GameResultCreate)(
+                int, int, float,
+                int, int, int, int, int, int,
+                int64_t, const GameStr *, int, int,
+                void *, void *, uint8_t, int64_t, uint8_t, void *);
+            void *gr = reinterpret_cast<PFN_GameResultCreate>(g_gameResultCreate.cave)(
+                a0, a1, f2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15, a16, a17, a18);
+            if (gr && !g_inFakeFetchScores)
+            {
+                const uint8_t isCached = *reinterpret_cast<const uint8_t *>(static_cast<const char *>(gr) + 0xB5);
+                if (isCached == 0)
+                {
+                    g_lastGameResult = gr;
+                    g_lastResultScene = nullptr;
+                }
+            }
+            return gr;
+        }
 
         bool onResultSceneInit(void *self)
         {
             if (isFakeOnline())
+            {
                 skillApplyActiveCharStats();
+                refreshPreferredSongIfActive();
+            }
+            void *prevScene = g_lastResultScene;
+            g_lastResultScene = self;
             bool ok = reinterpret_cast<bool (*)(void *)>(g_resultSceneInit.cave)(self);
-            if (ok)
-                g_lastResultScene = self;
+            if (!ok)
+                g_lastResultScene = prevScene;
             if (ok && isFakeOnline() && !securityIsNotSaved())
             {
                 reinterpret_cast<void (*)(void *)>(g_base + OFF_ResultScene_showSending)(self);
@@ -59,11 +94,15 @@ namespace fakeonline
                         int, int, int, int, int, int,
                         int64_t, const GameStr *, int, int,
                         void *, void *, uint8_t, int64_t, uint8_t, void *);
-                    gr = reinterpret_cast<PFN_GameResultCreate>(g_base + OFF_GameResult_create)(
+                    g_inFakeFetchScores = true;
+                    gr = reinterpret_cast<PFN_GameResultCreate>(
+                        g_gameResultCreate.cave ? g_gameResultCreate.cave
+                                                : (g_base + OFF_GameResult_create))(
                         best.health, best.score, static_cast<float>(best.health),
                         best.shinyPure, best.pure, best.far, best.lost, 0, best.modifier,
                         best.date, songId, diff, 0,
                         g_fakeUser, nullptr, 0, -1, 0, nullptr);
+                    g_inFakeFetchScores = false;
                     if (gr)
                     {
                         auto *grBytes = static_cast<char *>(gr);
@@ -117,6 +156,7 @@ namespace fakeonline
             bool swapped = false;
             if (userSlot && isFakeOnline())
             {
+                refreshPreferredSongIfActive();
                 prepareFakeOnlineUser();
                 syncFakeUserCharacter(origUser, true);
                 *userSlot = g_fakeUser;
@@ -139,6 +179,7 @@ namespace fakeonline
             bool swapped = false;
             if (userSlot && isFakeOnline())
             {
+                refreshPreferredSongIfActive();
                 prepareFakeOnlineUser();
                 syncFakeUserCharacter(origUser, true);
                 *userSlot = g_fakeUser;
@@ -170,8 +211,66 @@ namespace fakeonline
         }
     } // namespace
 
+    const void *getLastGameResult()
+    {
+        return g_lastGameResult;
+    }
+
+    bool getPlayResultSnapshot(const char *songId, int diff, PlayResultSnapshot &out)
+    {
+        out = {};
+        const char *res = nullptr;
+        if (g_lastResultScene)
+        {
+            const char *wrapper = *reinterpret_cast<const char *const *>(
+                static_cast<const char *>(g_lastResultScene) + 0x2E8);
+            if (wrapper)
+                res = *reinterpret_cast<const char *const *>(wrapper + 0x18);
+        }
+        if (!res)
+            res = static_cast<const char *>(g_lastGameResult);
+        if (!res)
+            return false;
+        const char *resSid = gameStrText(reinterpret_cast<const GameStr *>(res + 0x38));
+        const char *useSid = (resSid && resSid[0]) ? resSid : (songId ? songId : "");
+        std::snprintf(out.song_id, sizeof(out.song_id), "%s", useSid);
+        out.difficulty = (resSid && resSid[0])
+                             ? *reinterpret_cast<const int32_t *>(res + 0x50)
+                             : diff;
+        const uint8_t isCached = *reinterpret_cast<const uint8_t *>(res + 0xB5);
+        out.health = *reinterpret_cast<const int32_t *>(res + 0x0C);
+        if (isCached == 0 || out.health <= 0 || out.health > 100)
+        {
+            const float hf = *reinterpret_cast<const float *>(res + 0x74);
+            if (hf >= 0.0f && hf <= 100.0f)
+                out.health = static_cast<int32_t>(hf + 0.5f);
+        }
+        out.score = reinterpret_cast<int (*)(const void *)>(g_base + OFF_GameResult_getScore)(res);
+        out.far = *reinterpret_cast<const int32_t *>(res + 0x1C);
+        out.clear_type = *reinterpret_cast<const int32_t *>(res + 0x5C);
+        if (out.clear_type == 0 &&
+            reinterpret_cast<int (*)(const void *)>(g_base + OFF_GameResult_isClear)(res) != 0)
+        {
+            out.clear_type = 1;
+        }
+        out.highest_health = *reinterpret_cast<const int32_t *>(res + 0x78);
+        out.lowest_health = *reinterpret_cast<const int32_t *>(res + 0x7C);
+        out.combo_interval_bonus = *reinterpret_cast<const int32_t *>(res + 0x90);
+        out.hp_interval_bonus = *reinterpret_cast<const int32_t *>(res + 0x94);
+        out.fever_bonus = *reinterpret_cast<const int32_t *>(res + 0x98);
+        out.rank_bonus = *reinterpret_cast<const int32_t *>(res + 0xA0);
+        out.maya_gauge = *reinterpret_cast<const int32_t *>(res + 0xA4);
+        out.nextstage_bonus = *reinterpret_cast<const uint8_t *>(res + 0xAC);
+        out.sp_lp_win_bonus = *reinterpret_cast<const int32_t *>(res + 0xB0);
+        out.rating = std::max(0.0, potentialGetPlayRating(out.song_id, out.difficulty, out.score, out.clear_type));
+        return true;
+    }
+
     void installResultHooks()
     {
+        g_gameResultCreate = installTrampoline(
+            g_base + OFF_GameResult_create,
+            reinterpret_cast<void *>(&onGameResultCreate));
         g_resultSceneInit = installTrampoline(
             g_base + OFF_ResultScene_init,
             reinterpret_cast<void *>(&onResultSceneInit));
@@ -195,70 +294,27 @@ namespace fakeonline
             Trampoline g_grievousUpdate;
             Trampoline g_fractureUpdate;
 
-            // 伪在线期间临时伪装 OnlineManager::isLoggedIn (+0x124) 与当前用户 (+0xD0)
-            class ScopedOnlineSpoof
-            {
-            public:
-                explicit ScopedOnlineSpoof(bool withUser)
-                {
-                    loadPrefs();
-                    if (!isFakeOnline())
-                        return;
-                    loggedInPtr_ = reinterpret_cast<uint8_t *>(onlineSubSlot(0x124));
-                    if (loggedInPtr_)
-                    {
-                        origLoggedIn_ = *loggedInPtr_;
-                        *loggedInPtr_ = 1;
-                    }
-                    if (withUser)
-                    {
-                        userSlot_ = onlineUserSlot();
-                        if (userSlot_)
-                        {
-                            origUser_ = *userSlot_;
-                            prepareFakeOnlineUser();
-                            syncFakeUserCharacter(origUser_);
-                            *userSlot_ = g_fakeUser;
-                        }
-                    }
-                }
-
-                ~ScopedOnlineSpoof()
-                {
-                    if (userSlot_)
-                        *userSlot_ = origUser_;
-                    if (loggedInPtr_)
-                        *loggedInPtr_ = origLoggedIn_;
-                }
-
-            private:
-                uint8_t *loggedInPtr_ = nullptr;
-                uint8_t origLoggedIn_ = 0;
-                void **userSlot_ = nullptr;
-                void *origUser_ = nullptr;
-            };
-
             void onTempestissimoUpdate(void *self, void *gameScene)
             {
-                ScopedOnlineSpoof spoof(false);
+                ScopedOnlineSpoof spoof(OnlineSpoofOptions{false, false, false, false, false});
                 reinterpret_cast<void (*)(void *, void *)>(g_tempestUpdate.cave)(self, gameScene);
             }
 
             bool onSingularityInit(void *self)
             {
-                ScopedOnlineSpoof spoof(true);
+                ScopedOnlineSpoof spoof(OnlineSpoofOptions{true, false, false, false, false});
                 return reinterpret_cast<bool (*)(void *)>(g_singularityInit.cave)(self);
             }
 
             void onGrievousLadyUpdate(void *self, void *gameScene)
             {
-                ScopedOnlineSpoof spoof(false);
+                ScopedOnlineSpoof spoof(OnlineSpoofOptions{false, false, false, false, false});
                 reinterpret_cast<void (*)(void *, void *)>(g_grievousUpdate.cave)(self, gameScene);
             }
 
             void onFractureRayUpdate(void *self, void *gameScene)
             {
-                ScopedOnlineSpoof spoof(false);
+                ScopedOnlineSpoof spoof(OnlineSpoofOptions{false, false, false, false, false});
                 reinterpret_cast<void (*)(void *, void *)>(g_fractureUpdate.cave)(self, gameScene);
             }
         } // namespace

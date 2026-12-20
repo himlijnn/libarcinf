@@ -1,6 +1,6 @@
 // 设置界面接管 + 全工程唯一存档读写处。
 //   1. "Stamina Notification" 行 → Auto Mode 开关（键 autoPlay）。
-//   2. "Show Potential" 行 → 我们自己的 ptt 是否展示（键 showPotential）。
+//   2. "Show Potential" 行 → 我们自己的 ptt 是否展示（键 fakePotential）。
 //      两行都强行走"在线/可用"分支（NOP 掉各自的两道门），
 //      并把取值 / 点击两个 lambda 整段替换成不碰游戏状态的实现。
 //   3. "Invite Notification" 行由静态补丁从布局里摘掉（只跳它自己的 push_back）。
@@ -14,14 +14,12 @@
 #include "game.hpp"
 #include "hook.hpp"
 #include "offset.hpp"
+#include "online/shared.hpp"
+#include "shared.hpp"
 #include "trampoline.hpp"
 
-static const char *PREF_KEY_AUTOPLAY = "autoPlay";
-static const char *PREF_KEY_SHOWPOTENTIAL = "showPotential";
-static const char *PREF_KEY_AWAKENED = "awakened";
-
 static int g_autoPlay = 0;
-// showPotential：1 = 展示我们算出的 ptt，0 = 不展示。
+// fakePotential：1 = 展示我们算出的 ptt，0 = 不展示。
 // 存档没读到时用这个初始值 ⇒ 默认「展示 ptt」
 static int g_showPotential = 1;
 static uint8_t g_awaken[g_char_num] = {0};
@@ -227,6 +225,27 @@ static bool isAvailabilityGate(uint32_t word, uintptr_t site, uintptr_t offlineB
     return site + static_cast<uintptr_t>(imm * 4) == offlineBlock;
 }
 
+static uint32_t g_pttOrigByteWord = 0;
+static uint32_t g_pttOrigVirtWord = 0;
+static bool g_pttGateCaptured = false;
+
+static void refreshPotentialAvailabilityGate()
+{
+    if (!g_pttGateCaptured)
+        return;
+    constexpr uint32_t kNop = 0xD503201F;
+    const bool online = fakeOnlineIsOnlineMode();
+    if (g_pttOrigByteWord)
+        patchWord(g_base + OFF_SET_PTT_TBZ_BYTE, online ? kNop : g_pttOrigByteWord);
+    if (g_pttOrigVirtWord)
+        patchWord(g_base + OFF_SET_PTT_TBZ_VIRT, online ? kNop : g_pttOrigVirtWord);
+}
+
+void settingsRefreshPotentialGate(void)
+{
+    refreshPotentialAvailabilityGate();
+}
+
 static void forceOnlineVariantOfOurRows()
 {
     constexpr uint32_t kNop = 0xD503201F;
@@ -236,22 +255,29 @@ static void forceOnlineVariantOfOurRows()
         uintptr_t offset;
         uintptr_t offlineBlock;
     };
-    // 每行的两条门都跳到该行自己的离线块。
-    static const Gate gates[] = {
+    static const Gate autoPlayGates[] = {
         {OFF_SET_AUTOPLAY_TBZ_BYTE, OFF_SET_AUTOPLAY_OFFLINE},
         {OFF_SET_AUTOPLAY_TBZ_VIRT, OFF_SET_AUTOPLAY_OFFLINE},
-        {OFF_SET_PTT_TBZ_BYTE, OFF_SET_PTT_OFFLINE},
-        {OFF_SET_PTT_TBZ_VIRT, OFF_SET_PTT_OFFLINE},
     };
-
-    for (const Gate &gate : gates)
+    for (const Gate &gate : autoPlayGates)
     {
         const uintptr_t site = g_base + gate.offset;
         const uintptr_t block = g_base + gate.offlineBlock;
-        if (!isAvailabilityGate(readWord(site), site, block))
-            continue;
-        patchWord(site, kNop);
+        if (isAvailabilityGate(readWord(site), site, block))
+            patchWord(site, kNop);
     }
+
+    const uintptr_t byteSite = g_base + OFF_SET_PTT_TBZ_BYTE;
+    const uint32_t byteWord = readWord(byteSite);
+    if (isAvailabilityGate(byteWord, byteSite, g_base + OFF_SET_PTT_OFFLINE))
+        g_pttOrigByteWord = byteWord;
+
+    const uintptr_t virtSite = g_base + OFF_SET_PTT_TBZ_VIRT;
+    const uint32_t virtWord = readWord(virtSite);
+    if (isAvailabilityGate(virtWord, virtSite, g_base + OFF_SET_PTT_OFFLINE))
+        g_pttOrigVirtWord = virtWord;
+
+    g_pttGateCaptured = true;
 }
 
 // Credits：插入 Particle Arts
@@ -326,6 +352,16 @@ static void hideLoginParts(void *root)
 
 static void *onCreateUiNode(void *path)
 {
+    static bool s_refreshedGateOnce = false;
+    if (!s_refreshedGateOnce)
+    {
+        s_refreshedGateOnce = true;
+        refreshPotentialAvailabilityGate();
+    }
+    const char *pathStr = path ? gameStrText(static_cast<const GameStr *>(path)) : nullptr;
+    if (pathStr && strstr(pathStr, "Settings"))
+        refreshPotentialAvailabilityGate();
+
     void *node = reinterpret_cast<PFN_CreateUiNode>(g_createUiNode.cave)(path);
 
     if (node && path && strstr(gameStrText(static_cast<const GameStr *>(path)), "LoggedOutNetwork"))

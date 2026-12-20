@@ -5,6 +5,8 @@
 
 #include "hook.hpp"
 #include "offset.hpp"
+#include "online/shared.hpp"
+#include "shared.hpp"
 #include "trampoline.hpp"
 
 #if enableSecurityHook
@@ -17,7 +19,7 @@ static constexpr uint32_t kForceNotSavedInstruction = 0x52800029;
 
 static bool shouldForceNotSaved()
 {
-    if (fakeOnlineIsInCourseMode())
+    if (fakeOnlineIsInCourseMode() || fakeOnlineIsInWorldMode())
         return false;
     if (settingsIsAutoPlay())
         return true;

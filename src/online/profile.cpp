@@ -1,6 +1,7 @@
-// 名片（ProfileCard）、UserCell、顶栏（TopBar）与预设抽屉
+﻿// 名片（ProfileCard）、UserCell、顶栏（TopBar）与预设抽屉
 
-#include "fakeonline/shared.hpp"
+#include "online/shared.hpp"
+#include "../shared.hpp"
 
 #include <cstdio>
 #include <cstring>
@@ -182,10 +183,11 @@ namespace fakeonline
         bool onUserCellInit(void *self, void *user, int kind, void *a3, void *a4, void *a5, void *a6, void *a7, uint64_t s0, uint64_t s1)
         {
             loadPrefs();
-            const bool isTopBarCell = (kind == 2 || kind == 3);
-            if (isFakeOnline() && isTopBarCell)
+            const bool isWorldStepCell = isInWorldMode() && (kind == 3);
+            const bool isTopBarCell = !isWorldStepCell && (kind == 2 || kind == 3);
+            if (isFakeOnline() && (isTopBarCell || isWorldStepCell))
             {
-                if (kind == 3)
+                if (isTopBarCell && kind == 3)
                     kind = 2; // 走在线分支以应用位置、颜色与描边
                 syncFakeUserCharacter(user);
                 user = g_fakeUser;
@@ -206,13 +208,15 @@ namespace fakeonline
         {
             loadPrefs();
             bool isTopBarCell = false;
+            bool isWorldStepCell = false;
             if (isFakeOnline() && self)
             {
                 int kind = *reinterpret_cast<int *>(static_cast<char *>(self) + 0x4A0);
-                isTopBarCell = (kind == 2 || kind == 3);
-                if (isTopBarCell)
+                isWorldStepCell = isInWorldMode() && (kind == 3);
+                isTopBarCell = !isWorldStepCell && (kind == 2 || kind == 3);
+                if (isTopBarCell || isWorldStepCell)
                 {
-                    if (kind == 3)
+                    if (isTopBarCell && kind == 3)
                         *reinterpret_cast<int *>(static_cast<char *>(self) + 0x4A0) = 2;
                     syncFakeUserCharacter(user);
                     user = g_fakeUser;
@@ -434,6 +438,8 @@ void fakeOnlineApplyToUserCell(void *self, void *root)
     {
         int kind = *reinterpret_cast<int *>(static_cast<char *>(self) + 0x4A0);
         if (kind != 2 && kind != 3)
+            return;
+        if (fakeonline::isInWorldMode() && kind == 3)
             return;
     }
 

@@ -1,6 +1,7 @@
 // 伪在线核心状态、偏好持久化、g_fakeUser 构造与公共工具
 
-#include "fakeonline/shared.hpp"
+#include "online/shared.hpp"
+#include "../shared.hpp"
 
 #include <chrono>
 #include <cstdio>
@@ -137,6 +138,7 @@ namespace fakeonline
             gameSetBool(PREF_KEY_FAKE_ONLINE, 0);
         }
         skillSyncChar101Username(g_fakeOnline ? g_username : "");
+        settingsRefreshPotentialGate();
     }
 
     bool isFakeOnline()
@@ -151,6 +153,14 @@ namespace fakeonline
 
     void loadPresets()
     {
+        if (!isFakeOnline())
+        {
+            g_presets[0] = -1;
+            g_presets[1] = -1;
+            g_presets[2] = -1;
+            g_presetsLoaded = false;
+            return;
+        }
         if (g_presetsLoaded)
             return;
         char buf[64] = {0};
@@ -174,6 +184,12 @@ namespace fakeonline
 
     void loadAvatar()
     {
+        if (!isFakeOnline())
+        {
+            g_avatarId = -1;
+            g_avatarLoaded = false;
+            return;
+        }
         if (g_avatarLoaded)
             return;
         char buf[32] = {0};
@@ -200,7 +216,7 @@ namespace fakeonline
     void setNodeEnabled(void *node, int en)
     {
         if (node)
-            gameVcall<void (*)(void *, int)>(node, kVtSetEnabled, en);
+            gameVcall<void (*)(void *, int)>(node, OFF_VT_SET_ENABLED, en);
     }
 
     void setLabel(void *node, const char *text)
@@ -215,24 +231,20 @@ namespace fakeonline
 
     void playClickSound()
     {
-        auto *got = *reinterpret_cast<void ***>(g_base + OFF_GameManager_ptr);
-        if (got && *got)
+        void *audioMgr = gameGetAudioManager();
+        if (audioMgr)
         {
-            void *audioMgr = *reinterpret_cast<void **>(static_cast<char *>(*got) + 0x10);
-            if (audioMgr)
-            {
-                reinterpret_cast<void (*)(void *, int, int, int, int)>(
-                    g_base + OFF_Audio_playEffect)(audioMgr, 0xD, 1, 0, 0);
-            }
+            reinterpret_cast<void (*)(void *, int, int, int, int)>(
+                g_base + OFF_Audio_playEffect)(audioMgr, 0xD, 1, 0, 0);
         }
     }
 
     void **onlineSubSlot(size_t offset)
     {
-        auto *got = *reinterpret_cast<void ***>(g_base + OFF_GameManager_ptr);
-        if (!got || !*got)
+        void *gm = gameGetGameManager();
+        if (!gm)
             return nullptr;
-        auto *sub = *reinterpret_cast<void **>(static_cast<char *>(*got) + 0x80);
+        auto *sub = *reinterpret_cast<void **>(static_cast<char *>(gm) + 0x80);
         if (!sub)
             return nullptr;
         return reinterpret_cast<void **>(static_cast<char *>(sub) + offset);
@@ -241,6 +253,174 @@ namespace fakeonline
     void **onlineUserSlot()
     {
         return onlineSubSlot(0xD0);
+    }
+
+    namespace
+    {
+        struct SavedOnlineState
+        {
+            uint8_t *loggedInPtr = nullptr;
+            uint8_t origLoggedIn = 0;
+            uint8_t *offlinePtr = nullptr;
+            uint8_t origOffline = 0;
+            int32_t *staminaIntervalPtr = nullptr;
+            int32_t origStaminaInterval = 0;
+            int32_t *maxStaminaPtr = nullptr;
+            int32_t origMaxStamina = 0;
+            int64_t *nextFragStamTsPtr = nullptr;
+            int64_t origNextFragStamTs = 0;
+            int64_t *eventEndTsPtr = nullptr;
+            int64_t origEventEndTs = -1;
+            int32_t *progBoostPtr = nullptr;
+            int32_t origProgBoost = 0;
+            void **userSlot = nullptr;
+            void *origUser = nullptr;
+            void **acctSlot = nullptr;
+            void *origAcct = nullptr;
+            bool valid = false;
+        };
+
+        SavedOnlineState g_savedOnlineState;
+        int g_onlineSpoofDepth = 0;
+        int g_persistentSpoofDepth = 0;
+
+        void saveOnlineState()
+        {
+            if (g_savedOnlineState.valid)
+                return;
+            g_savedOnlineState.loggedInPtr = reinterpret_cast<uint8_t *>(onlineSubSlot(0x124));
+            if (g_savedOnlineState.loggedInPtr)
+                g_savedOnlineState.origLoggedIn = *g_savedOnlineState.loggedInPtr;
+            g_savedOnlineState.offlinePtr = reinterpret_cast<uint8_t *>(onlineSubSlot(0x125));
+            if (g_savedOnlineState.offlinePtr)
+                g_savedOnlineState.origOffline = *g_savedOnlineState.offlinePtr;
+            g_savedOnlineState.staminaIntervalPtr = reinterpret_cast<int32_t *>(onlineSubSlot(0x180));
+            if (g_savedOnlineState.staminaIntervalPtr)
+                g_savedOnlineState.origStaminaInterval = *g_savedOnlineState.staminaIntervalPtr;
+            g_savedOnlineState.maxStaminaPtr = reinterpret_cast<int32_t *>(onlineSubSlot(0x184));
+            if (g_savedOnlineState.maxStaminaPtr)
+                g_savedOnlineState.origMaxStamina = *g_savedOnlineState.maxStaminaPtr;
+            g_savedOnlineState.nextFragStamTsPtr = reinterpret_cast<int64_t *>(onlineSubSlot(0x1C8));
+            if (g_savedOnlineState.nextFragStamTsPtr)
+                g_savedOnlineState.origNextFragStamTs = *g_savedOnlineState.nextFragStamTsPtr;
+            g_savedOnlineState.eventEndTsPtr = reinterpret_cast<int64_t *>(onlineSubSlot(0x1C0));
+            if (g_savedOnlineState.eventEndTsPtr)
+                g_savedOnlineState.origEventEndTs = *g_savedOnlineState.eventEndTsPtr;
+            g_savedOnlineState.progBoostPtr = reinterpret_cast<int32_t *>(onlineSubSlot(0x150));
+            if (g_savedOnlineState.progBoostPtr)
+                g_savedOnlineState.origProgBoost = *g_savedOnlineState.progBoostPtr;
+            g_savedOnlineState.userSlot = onlineUserSlot();
+            if (g_savedOnlineState.userSlot)
+                g_savedOnlineState.origUser = *g_savedOnlineState.userSlot;
+            g_savedOnlineState.acctSlot = onlineSubSlot(0xC8);
+            if (g_savedOnlineState.acctSlot)
+                g_savedOnlineState.origAcct = *g_savedOnlineState.acctSlot;
+            g_savedOnlineState.valid = true;
+        }
+
+        void applyOnlineSpoof(const OnlineSpoofOptions &opts)
+        {
+            if (g_savedOnlineState.loggedInPtr)
+                *g_savedOnlineState.loggedInPtr = 1;
+            if (g_savedOnlineState.offlinePtr)
+                *g_savedOnlineState.offlinePtr = 0;
+            if (g_savedOnlineState.eventEndTsPtr)
+                *g_savedOnlineState.eventEndTsPtr = -1;
+            if (opts.withStamina)
+            {
+                if (g_savedOnlineState.staminaIntervalPtr)
+                    *g_savedOnlineState.staminaIntervalPtr = 1800000;
+                if (g_savedOnlineState.maxStaminaPtr)
+                    *g_savedOnlineState.maxStaminaPtr = FAKE_INITIAL_STAMINA;
+                if (g_savedOnlineState.nextFragStamTsPtr)
+                    *g_savedOnlineState.nextFragStamTsPtr = getFakeUserNextFragStamTs();
+            }
+            if (opts.withProgBoost && g_savedOnlineState.progBoostPtr)
+                *g_savedOnlineState.progBoostPtr = opts.progBoostActive ? 300 : 0;
+            if (opts.withUser)
+            {
+                if (opts.applyCharStats)
+                    skillApplyActiveCharStats();
+                if (g_savedOnlineState.userSlot)
+                {
+                    prepareFakeOnlineUser();
+                    syncFakeUserCharacter(g_savedOnlineState.origUser);
+                    *g_savedOnlineState.userSlot = g_fakeUser;
+                }
+                if (g_savedOnlineState.acctSlot && *g_savedOnlineState.acctSlot == nullptr)
+                {
+                    memset(g_fakeAccount, 0, sizeof(g_fakeAccount));
+                    g_fakeAccount[0x10] = g_profileShowPtt ? 0 : 1;
+                    *g_savedOnlineState.acctSlot = g_fakeAccount;
+                }
+            }
+        }
+
+        void restoreOnlineState()
+        {
+            if (!g_savedOnlineState.valid)
+                return;
+            if (g_savedOnlineState.acctSlot)
+                *g_savedOnlineState.acctSlot = g_savedOnlineState.origAcct;
+            if (g_savedOnlineState.userSlot)
+                *g_savedOnlineState.userSlot = g_savedOnlineState.origUser;
+            if (g_savedOnlineState.nextFragStamTsPtr)
+                *g_savedOnlineState.nextFragStamTsPtr = g_savedOnlineState.origNextFragStamTs;
+            if (g_savedOnlineState.eventEndTsPtr)
+                *g_savedOnlineState.eventEndTsPtr = g_savedOnlineState.origEventEndTs;
+            if (g_savedOnlineState.progBoostPtr)
+                *g_savedOnlineState.progBoostPtr = g_savedOnlineState.origProgBoost;
+            if (g_savedOnlineState.maxStaminaPtr)
+                *g_savedOnlineState.maxStaminaPtr = g_savedOnlineState.origMaxStamina;
+            if (g_savedOnlineState.staminaIntervalPtr)
+                *g_savedOnlineState.staminaIntervalPtr = g_savedOnlineState.origStaminaInterval;
+            if (g_savedOnlineState.offlinePtr)
+                *g_savedOnlineState.offlinePtr = g_savedOnlineState.origOffline;
+            if (g_savedOnlineState.loggedInPtr)
+                *g_savedOnlineState.loggedInPtr = g_savedOnlineState.origLoggedIn;
+            g_savedOnlineState = SavedOnlineState{};
+        }
+    } // namespace
+
+    ScopedOnlineSpoof::ScopedOnlineSpoof(const OnlineSpoofOptions &opts)
+    {
+        loadPrefs();
+        if (!isFakeOnline())
+            return;
+        active_ = true;
+        if (g_onlineSpoofDepth == 0 && g_persistentSpoofDepth == 0)
+            saveOnlineState();
+        ++g_onlineSpoofDepth;
+        applyOnlineSpoof(opts);
+    }
+
+    ScopedOnlineSpoof::~ScopedOnlineSpoof()
+    {
+        if (!active_)
+            return;
+        --g_onlineSpoofDepth;
+        if (g_onlineSpoofDepth == 0 && g_persistentSpoofDepth == 0)
+            restoreOnlineState();
+    }
+
+    void enterPersistentOnlineSpoof(const OnlineSpoofOptions &opts)
+    {
+        loadPrefs();
+        if (!isFakeOnline())
+            return;
+        if (g_onlineSpoofDepth == 0 && g_persistentSpoofDepth == 0)
+            saveOnlineState();
+        ++g_persistentSpoofDepth;
+        applyOnlineSpoof(opts);
+    }
+
+    void exitPersistentOnlineSpoof()
+    {
+        if (g_persistentSpoofDepth <= 0)
+            return;
+        --g_persistentSpoofDepth;
+        if (g_onlineSpoofDepth == 0 && g_persistentSpoofDepth == 0)
+            restoreOnlineState();
     }
 
     static void fakeUserNoop(void *) {}
@@ -305,7 +485,8 @@ namespace fakeonline
             gameStrInit(strC0, g_banner);
         }
         *reinterpret_cast<int *>(g_fakeUser + 0x44) = potentialGetX1000();
-        *reinterpret_cast<double *>(g_fakeUser + 0x50) = static_cast<double>(getFakeCourseBypassTicket());
+        *reinterpret_cast<double *>(g_fakeUser + 0x50) = getFakeBeyondBoostGauge();
+        *reinterpret_cast<int *>(g_fakeUser + 0x134) = 130;
         syncFakeUserStamina();
     }
 
@@ -338,15 +519,18 @@ namespace fakeonline
             gameSetString(key, buf);
         }
 
+        constexpr const char kPrefStaminaSync[] = "fakeStaminaSync";
+
         void setFakeUserStamina(int value)
         {
             if (value < 0)
                 value = 0;
             int64_t now = nowEpochMs();
             int64_t maxTs = (value >= kMaxStamina)
-                                ? now
+                                ? 0
                                 : (now + static_cast<int64_t>(kMaxStamina - value) * kStaminaRegenMs);
             gameSetInt(PREF_KEY_STAMINA, value);
+            gameSetInt(kPrefStaminaSync, value);
             saveInt64Pref(PREF_KEY_STAMINA_TS, maxTs);
         }
     } // namespace
@@ -358,6 +542,8 @@ namespace fakeonline
 
     int getFakeUserMemories()
     {
+        if (!isFakeOnline())
+            return 0;
         int val = gameGetInt(PREF_KEY_MEMORIES, FAKE_INITIAL_MEMORIES);
         if (val < 0)
         {
@@ -395,6 +581,8 @@ namespace fakeonline
 
     int getFakeCourseBypassTicket()
     {
+        if (!isFakeOnline())
+            return 0;
         int val = gameGetInt(PREF_KEY_COURSE_BYPASS_TICKET, FAKE_INITIAL_BYPASS_TICKET);
         return val >= 0 ? val : 0;
     }
@@ -408,18 +596,34 @@ namespace fakeonline
         if (next < 0)
             next = 0;
         gameSetInt(PREF_KEY_COURSE_BYPASS_TICKET, next);
-        *reinterpret_cast<double *>(g_fakeUser + 0x50) = static_cast<double>(next);
     }
 
     int getFakeUserStamina()
     {
+        if (!isFakeOnline())
+            return 0;
         int64_t maxTs = loadInt64Pref(PREF_KEY_STAMINA_TS);
         int stored = gameGetInt(PREF_KEY_STAMINA, kMaxStamina);
         if (stored < 0)
             stored = 0;
+        int lastSync = gameGetInt(kPrefStaminaSync, stored);
+        if (stored != lastSync || (maxTs <= 0 && stored < kMaxStamina))
+        {
+            setFakeUserStamina(stored);
+            return stored;
+        }
         int64_t now = nowEpochMs();
         if (maxTs <= 0 || maxTs <= now)
-            return (stored > kMaxStamina) ? stored : kMaxStamina;
+        {
+            int cur = (stored > kMaxStamina) ? stored : kMaxStamina;
+            if (maxTs > 0 || stored != cur || gameGetInt(kPrefStaminaSync, -1) != cur)
+            {
+                gameSetInt(PREF_KEY_STAMINA, cur);
+                gameSetInt(kPrefStaminaSync, cur);
+                saveInt64Pref(PREF_KEY_STAMINA_TS, 0);
+            }
+            return cur;
+        }
 
         int64_t remaining = maxTs - now;
         int missing = static_cast<int>((remaining + kStaminaRegenMs - 1) / kStaminaRegenMs);
@@ -428,11 +632,18 @@ namespace fakeonline
             cur = 0;
         if (cur > kMaxStamina)
             cur = kMaxStamina;
+        if (cur != stored)
+        {
+            gameSetInt(PREF_KEY_STAMINA, cur);
+            gameSetInt(kPrefStaminaSync, cur);
+        }
         return cur;
     }
 
     int64_t getFakeUserMaxStaminaTs()
     {
+        if (!isFakeOnline())
+            return 0;
         int64_t maxTs = loadInt64Pref(PREF_KEY_STAMINA_TS);
         int64_t now = nowEpochMs();
         if (maxTs <= now)
@@ -461,8 +672,15 @@ namespace fakeonline
         syncFakeUserStamina();
     }
 
+    void resetFakeUserStamina()
+    {
+        setFakeUserStamina(kMaxStamina);
+    }
+
     int64_t getFakeUserNextFragStamTs()
     {
+        if (!isFakeOnline())
+            return 0;
         return loadInt64Pref(PREF_KEY_NEXT_FRAG_STAM_TS);
     }
 
@@ -475,6 +693,95 @@ namespace fakeonline
     {
         *reinterpret_cast<int *>(g_fakeUser + 0x110) = getFakeUserStamina();
         *reinterpret_cast<int64_t *>(g_fakeUser + 0x118) = getFakeUserMaxStaminaTs();
+        const int64_t nowMs = getFakeNowEpochMs();
+        const int64_t lockedTs = getFakeWorldLockedEndTs();
+        if (lockedTs > nowMs)
+        {
+            *reinterpret_cast<int64_t *>(g_fakeUser + 0x120) = lockedTs - nowMs;
+            *reinterpret_cast<int64_t *>(g_fakeUser + 0x128) = lockedTs;
+        }
+        else
+        {
+            *reinterpret_cast<int64_t *>(g_fakeUser + 0x120) = -1;
+            *reinterpret_cast<int64_t *>(g_fakeUser + 0x128) = -1;
+        }
+    }
+
+    double getFakeBeyondBoostGauge()
+    {
+        if (!isFakeOnline())
+            return 0.0;
+        int x100 = gameGetInt(PREF_KEY_BEYOND_BOOST_GAUGE, 0);
+        if (x100 < 0)
+            x100 = 0;
+        else if (x100 > 20000)
+            x100 = 20000;
+        return static_cast<double>(x100) / 100.0;
+    }
+
+    void addFakeBeyondBoostGauge(double playRating)
+    {
+        if (potentialGetX1000() < 9000)
+            return;
+        if (playRating < 0.0)
+            playRating = 0.0;
+        const double gain = 27.0 + 2.45 * std::sqrt(playRating);
+        const double cur = getFakeBeyondBoostGauge();
+        double next = cur + gain;
+        if (next > 200.0)
+            next = 200.0;
+        const int nextX100 = static_cast<int>(next * 100.0 + 0.5);
+        gameSetInt(PREF_KEY_BEYOND_BOOST_GAUGE, nextX100);
+        *reinterpret_cast<double *>(g_fakeUser + 0x50) = static_cast<double>(nextX100) / 100.0;
+    }
+
+    int64_t getFakeWorldLockedEndTs()
+    {
+        if (!isFakeOnline())
+            return 0;
+        return loadInt64Pref(PREF_KEY_WORLD_LOCKED_END_TS);
+    }
+
+    void setFakeWorldLockedEndTs(int64_t ts)
+    {
+        saveInt64Pref(PREF_KEY_WORLD_LOCKED_END_TS, ts);
+        const int64_t nowMs = getFakeNowEpochMs();
+        if (ts > nowMs)
+        {
+            *reinterpret_cast<int64_t *>(g_fakeUser + 0x120) = ts - nowMs;
+            *reinterpret_cast<int64_t *>(g_fakeUser + 0x128) = ts;
+        }
+        else
+        {
+            *reinterpret_cast<int64_t *>(g_fakeUser + 0x120) = -1;
+            *reinterpret_cast<int64_t *>(g_fakeUser + 0x128) = -1;
+        }
+    }
+
+    bool getFakeMayaSkillFlag()
+    {
+        if (!isFakeOnline())
+            return false;
+        return gameGetBool(PREF_KEY_MAYA_SKILL_FLAG, 0) != 0;
+    }
+
+    void setFakeMayaSkillFlag(bool on)
+    {
+        gameSetBool(PREF_KEY_MAYA_SKILL_FLAG, on ? 1 : 0);
+    }
+
+    double getFakeKanaeStoredProg()
+    {
+        if (!isFakeOnline())
+            return 0.0;
+        const int x100 = gameGetInt(PREF_KEY_KANAE_STORED_PROG, 0);
+        return x100 > 0 ? static_cast<double>(x100) / 100.0 : 0.0;
+    }
+
+    void setFakeKanaeStoredProg(double prog)
+    {
+        const int x100 = (prog > 0.0) ? static_cast<int>(prog * 100.0 + 0.5) : 0;
+        gameSetInt(PREF_KEY_KANAE_STORED_PROG, x100);
     }
 
     void syncFakeUserCharacter(void *srcUser, bool preferAvatar)
@@ -527,8 +834,6 @@ namespace fakeonline
 
     void refreshFakeOnlineUi()
     {
-        if (g_lastUserRoot)
-            fakeOnlineApplyToUserCell(nullptr, g_lastUserRoot);
         if (g_lastTopBar)
             reinterpret_cast<void (*)(void *)>(g_base + OFF_TopBar_updateUser)(g_lastTopBar);
         if (g_mainMenuScene)
@@ -581,8 +886,8 @@ namespace fakeonline
             ctx.cb(ctx.arg0, ctx.arg1, ctx.arg2);
     }
 
-    bool runSyncDelayedCall(
-        void *hostNode, void (*cb)(void *, void *, void *), void *arg0, void *arg1, void *arg2)
+    bool runDelayedCall(
+        void *hostNode, float delaySec, void (*cb)(void *, void *, void *), void *arg0, void *arg1, void *arg2)
     {
         if (!hostNode || !cb)
             return false;
@@ -613,8 +918,7 @@ namespace fakeonline
         fn.impl.ctx = ctx;
         fn.bound = &fn.impl;
 
-        void *delay = reinterpret_cast<void *(*)(float)>(g_base + OFF_MakeDelayTime)(
-            gameRandomTruncNormal(FAKE_SYNC_LOADING_MU, FAKE_SYNC_LOADING_SIGMA, FAKE_SYNC_LOADING_HALF_RANGE));
+        void *delay = ccMakeDelayTime(delaySec);
         void *call = reinterpret_cast<void *(*)(const void *)>(g_base + OFF_MakeCallFunc)(&fn);
         void *seq = reinterpret_cast<void *(*)(void *, ...)>(g_base + OFF_SequenceCreate)(delay, call, nullptr);
         if (!seq)
@@ -622,8 +926,17 @@ namespace fakeonline
             gameOperatorDelete(ctx);
             return false;
         }
-        gameVcall<void (*)(void *, void *)>(hostNode, OFF_VT_RUN_ACTION, seq);
+        ccNodeRunAction(hostNode, seq);
         return true;
+    }
+
+    bool runSyncDelayedCall(
+        void *hostNode, void (*cb)(void *, void *, void *), void *arg0, void *arg1, void *arg2)
+    {
+        return runDelayedCall(
+            hostNode,
+            gameRandomTruncNormal(FAKE_SYNC_LOADING_MU, FAKE_SYNC_LOADING_SIGMA, FAKE_SYNC_LOADING_HALF_RANGE),
+            cb, arg0, arg1, arg2);
     }
 
     namespace
@@ -705,6 +1018,11 @@ bool fakeOnlineIsOnlineMode(void)
     return fakeonline::isFakeOnline();
 }
 
+bool fakeOnlineGetMayaSkillFlag(void)
+{
+    return fakeonline::getFakeMayaSkillFlag();
+}
+
 void fakeOnlineLoadPresets(int out3[3])
 {
 #if enableFakeOnlineHook
@@ -760,6 +1078,7 @@ void installFakeOnlineHook()
     fakeonline::installProfileHooks();
     fakeonline::installResultHooks();
     fakeonline::installCourseHooks();
+    fakeonline::installWorldHooks();
     fakeonline::anomaly::installHooks();
 #endif
 }

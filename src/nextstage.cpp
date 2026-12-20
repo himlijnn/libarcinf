@@ -1,4 +1,4 @@
-#include <cstddef>
+﻿#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -7,6 +7,9 @@
 #include "game.hpp"
 #include "offset.hpp"
 #include "trampoline.hpp"
+
+#define NS_STR_IMPL(x) #x
+#define NS_STR(x) NS_STR_IMPL(x)
 
 namespace
 {
@@ -27,36 +30,7 @@ namespace
     constexpr int kTagAnsDropMask = 0x612B5;
     constexpr int kTagCgGlow = 0x612B9;
 
-    constexpr uint32_t kCmpX28_0x2C = 0xF100B39Fu;
-    constexpr uint32_t kCmpX28_0x30 = 0xF100C39Fu;
-
-    static constexpr int32_t kTitleIds[12] = {0, 11, 9, kNextStageId, 1, 2, 3, 4, 5, 6, 7, 8};
-
-    struct Vec2
-    {
-        float x;
-        float y;
-    };
-
-    struct Size
-    {
-        float width;
-        float height;
-    };
-
-    struct Color4B
-    {
-        uint8_t r;
-        uint8_t g;
-        uint8_t b;
-        uint8_t a;
-    };
-
-    struct BlendFunc
-    {
-        uint32_t src;
-        uint32_t dst;
-    };
+    static constexpr int32_t kTitleIds[] = OFF_NS_TitleIds(kNextStageId);
 
     struct TitleListInitRet
     {
@@ -111,7 +85,7 @@ namespace
     static float getOrigBgmDuration(int id)
     {
         const uint32_t idx = static_cast<uint32_t>(id - 2);
-        if (idx > 0x3Du)
+        if (idx > OFF_NS_BgmDurationMaxIdx)
             return 0.0f;
         return reinterpret_cast<const float *>(g_base + OFF_NS_BgmDurationTable)[idx];
     }
@@ -123,17 +97,6 @@ namespace
         if (id == kBgmNextStageLoop)
             return kNextStageLoopDurSec;
         return getOrigBgmDuration(id);
-    }
-
-    __attribute__((naked)) static void callGetVisibleSizeWithDirector(
-        Size *out __attribute__((unused)),
-        void *director __attribute__((unused)),
-        uintptr_t fn __attribute__((unused)))
-    {
-        asm volatile(
-            "mov x8, x0\n"
-            "mov x0, x1\n"
-            "br  x2\n");
     }
 
     __attribute__((naked)) static void callSret1(
@@ -160,170 +123,15 @@ namespace
             "br  x3\n");
     }
 
-    static void *gameOpNew(size_t sz)
-    {
-        return reinterpret_cast<void *(*)(size_t)>(g_base + OFF_OperatorNew)(sz);
-    }
-
-    static void gameOpDelete(void *p)
-    {
-        if (p)
-            reinterpret_cast<void (*)(void *)>(g_base + OFF_OperatorDelete)(p);
-    }
-
-    static Size getVisibleSize()
-    {
-        void *director = reinterpret_cast<void *(*)()>(g_base + OFF_Director_getInstance)();
-        Size s = {0.0f, 0.0f};
-        if (director)
-            callGetVisibleSizeWithDirector(&s, director, g_base + OFF_GetVisibleSize);
-        return s;
-    }
-
-    static void *getGameManager()
-    {
-        auto *got = *reinterpret_cast<void ***>(g_base + OFF_GameManager_ptr);
-        return got ? *got : nullptr;
-    }
-
     static int32_t *getSavedThemeSlot()
     {
-        void *gm = getGameManager();
+        void *gm = gameGetGameManager();
         if (!gm)
             return nullptr;
         void *mgr = *reinterpret_cast<void **>(static_cast<char *>(gm) + 0xD0);
         if (!mgr)
             return nullptr;
         return reinterpret_cast<int32_t *>(static_cast<char *>(mgr) + 4);
-    }
-
-    static void *getAudioManager()
-    {
-        void *gm = getGameManager();
-        if (!gm)
-            return nullptr;
-        return *reinterpret_cast<void **>(static_cast<char *>(gm) + 0x10);
-    }
-
-    static void *createSprite(const char *path)
-    {
-        ScopedGameStr s(path);
-        return reinterpret_cast<void *(*)(const GameStr *)>(g_base + OFF_NS_SpriteCreate)(s.get());
-    }
-
-    static void *createSpriteWithTexture(void *tex)
-    {
-        return reinterpret_cast<void *(*)(void *)>(g_base + OFF_NS_SpriteCreateWithTexture)(tex);
-    }
-
-    static void *createLayerColor(const Color4B &color)
-    {
-        return reinterpret_cast<void *(*)(const Color4B *)>(g_base + OFF_NS_LayerColorCreate)(&color);
-    }
-
-    static void nodeStopAllActions(void *node)
-    {
-        if (node)
-            reinterpret_cast<void (*)(void *)>(g_base + OFF_NS_NodeStopAllActions)(node);
-    }
-
-    static void *nodeGetChildByTag(void *parent, int tag)
-    {
-        if (!parent)
-            return nullptr;
-        return gameVcall<void *(*)(void *, int)>(parent, OFF_VT_GET_CHILD_BY_TAG, tag);
-    }
-
-    static Size nodeGetContentSize(void *node)
-    {
-        const Size *s = gameVcall<const Size *(*)(void *)>(node, OFF_VT_GET_CONTENT_SIZE);
-        return s ? *s : Size{0.0f, 0.0f};
-    }
-
-    static void nodeSetPosition(void *node, float x, float y)
-    {
-        Vec2 p = {x, y};
-        gameVcall<void (*)(void *, const Vec2 *)>(node, OFF_VT_SET_POSITION, &p);
-    }
-
-    static void nodeSetAnchorPoint(void *node, float x, float y)
-    {
-        Vec2 a = {x, y};
-        gameVcall<void (*)(void *, const Vec2 *)>(node, OFF_VT_SET_ANCHOR_POINT, &a);
-    }
-
-    static void nodeSetScale(void *node, float s)
-    {
-        gameVcall<void (*)(void *, float)>(node, OFF_VT_SET_SCALE, s);
-    }
-
-    static float nodeGetScale(void *node)
-    {
-        return gameVcall<float (*)(void *)>(node, OFF_VT_GET_SCALE);
-    }
-
-    static float nodeGetScaleY(void *node)
-    {
-        return gameVcall<float (*)(void *)>(node, OFF_VT_GET_SCALE_Y);
-    }
-
-    static float nodeGetPositionX(void *node)
-    {
-        return gameVcall<float (*)(void *)>(node, OFF_VT_GET_POSITION_X);
-    }
-
-    static float nodeGetPositionY(void *node)
-    {
-        return gameVcall<float (*)(void *)>(node, OFF_VT_GET_POSITION_Y);
-    }
-
-    static void nodeSetPositionY(void *node, float y)
-    {
-        gameVcall<void (*)(void *, float)>(node, OFF_VT_SET_POSITION_Y, y);
-    }
-
-    static void nodeSetVisible(void *node, bool v)
-    {
-        gameVcall<void (*)(void *, int)>(node, OFF_VT_SET_VISIBLE, v ? 1 : 0);
-    }
-
-    static void nodeSetOpacity(void *node, uint8_t opacity)
-    {
-        gameVcall<void (*)(void *, uint8_t)>(node, OFF_VT_SET_OPACITY, opacity);
-    }
-
-    static void nodeSetTag(void *node, int tag)
-    {
-        gameVcall<void (*)(void *, int)>(node, OFF_VT_SET_TAG, tag);
-    }
-
-    static void nodeSetLocalZOrder(void *node, int z)
-    {
-        gameVcall<void (*)(void *, int)>(node, OFF_VT_SET_LOCAL_Z_ORDER, z);
-    }
-
-    static void nodeAddChild(void *parent, void *child)
-    {
-        if (parent && child)
-            gameVcall<void (*)(void *, void *)>(parent, OFF_VT_ADD_CHILD, child);
-    }
-
-    static void nodeAddChildZ(void *parent, void *child, int z)
-    {
-        if (parent && child)
-            gameVcall<void (*)(void *, void *, int)>(parent, OFF_VT_ADD_CHILD_Z, child, z);
-    }
-
-    static void nodeRemoveFromParent(void *node)
-    {
-        if (node)
-            gameVcall<void (*)(void *)>(node, OFF_VT_REMOVE_FROM_PARENT);
-    }
-
-    static void nodeRunAction(void *node, void *action)
-    {
-        if (node && action)
-            gameVcall<void (*)(void *, void *)>(node, OFF_VT_RUN_ACTION, action);
     }
 
     static int layoutOffset(int v)
@@ -334,70 +142,6 @@ namespace
     static float scaleHelper(float a, float b)
     {
         return reinterpret_cast<float (*)(float, float)>(g_base + OFF_NS_ScaleHelper)(a, b);
-    }
-
-    static void *makeFadeIn(float sec)
-    {
-        return reinterpret_cast<void *(*)(float)>(g_base + OFF_MakeFadeIn)(sec);
-    }
-
-    static void *makeFadeOut(float sec)
-    {
-        return reinterpret_cast<void *(*)(float)>(g_base + OFF_MakeFadeOut)(sec);
-    }
-
-    static void *makeFadeTo(float sec, uint8_t opacity)
-    {
-        return reinterpret_cast<void *(*)(float, uint8_t)>(g_base + OFF_NS_FadeToCreate)(sec, opacity);
-    }
-
-    static void *makeDelayTime(float sec)
-    {
-        return reinterpret_cast<void *(*)(float)>(g_base + OFF_MakeDelayTime)(sec);
-    }
-
-    static void *makeRemoveSelf(bool cleanup)
-    {
-        return reinterpret_cast<void *(*)(int)>(g_base + OFF_MakeRemoveSelf)(cleanup ? 1 : 0);
-    }
-
-    static void *makeScaleTo1(float sec, float s)
-    {
-        return reinterpret_cast<void *(*)(float, float)>(g_base + OFF_NS_ScaleToCreate1)(sec, s);
-    }
-
-    static void *makeScaleTo2(float sec, float sx, float sy)
-    {
-        return reinterpret_cast<void *(*)(float, float, float)>(g_base + OFF_NS_ScaleToCreate2)(sec, sx, sy);
-    }
-
-    struct Vec3
-    {
-        float x;
-        float y;
-        float z;
-    };
-
-    static void *makeMoveTo(float sec, float x, float y)
-    {
-        Vec3 pos = {x, y, 0.0f};
-        return reinterpret_cast<void *(*)(const Vec3 *, float)>(g_base + OFF_NS_MoveToCreate)(&pos, sec);
-    }
-
-    static void *makeMoveBy(float sec, float dx, float dy)
-    {
-        Vec3 delta = {dx, dy, 0.0f};
-        return reinterpret_cast<void *(*)(const Vec3 *, float)>(g_base + OFF_MakeMoveBy)(&delta, sec);
-    }
-
-    static void *makeRepeat(void *action, uint32_t times)
-    {
-        return reinterpret_cast<void *(*)(void *, uint32_t)>(g_base + OFF_NS_RepeatCreate)(action, times);
-    }
-
-    static void *wrapEase(uintptr_t off, void *action)
-    {
-        return reinterpret_cast<void *(*)(void *)>(g_base + off)(action);
     }
 
     struct NsCallImpl
@@ -488,8 +232,8 @@ namespace
     {
         if (!node)
             return;
-        nodeStopAllActions(node);
-        nodeRemoveFromParent(node);
+        ccNodeStopAllActions(node);
+        ccNodeRemoveFromParent(node);
     }
 
     static void finishNextStageIntro(void *self);
@@ -507,11 +251,11 @@ namespace
 
     static void buildNextStageScene(void *self)
     {
-        const Size vis = getVisibleSize();
+        const Size vis = gameGetVisibleSize();
         const float W = vis.width;
         const float H = vis.height;
 
-        removeNodeIfPresent(nodeGetChildByTag(self, kTagBg));
+        removeNodeIfPresent(ccNodeGetChildByTag(self, kTagBg));
 
         void **iconSlot = reinterpret_cast<void **>(static_cast<char *>(self) + 0x310);
         void **wreathSlot = reinterpret_cast<void **>(static_cast<char *>(self) + 0x318);
@@ -526,122 +270,122 @@ namespace
 
         void *csbRoot = *reinterpret_cast<void **>(static_cast<char *>(self) + 0x2F8);
         if (csbRoot)
-            nodeSetLocalZOrder(csbRoot, 3);
+            ccNodeSetLocalZOrder(csbRoot, 3);
 
-        if (void *bg = createSprite("img/world/1080/9.jpg"))
+        if (void *bg = ccCreateSprite("img/world/1080/9.jpg"))
         {
-            const Size cs = nodeGetContentSize(bg);
+            const Size cs = ccNodeGetContentSize(bg);
             if (cs.width > 0.0f)
-                nodeSetScale(bg, W / cs.width);
-            nodeSetAnchorPoint(bg, 0.0f, 1.0f);
-            nodeSetPosition(bg, 0.0f, cs.height * nodeGetScaleY(bg));
-            nodeSetTag(bg, kTagBg);
-            nodeAddChildZ(self, bg, 2);
+                ccNodeSetScale(bg, W / cs.width);
+            ccNodeSetAnchorPoint(bg, 0.0f, 1.0f);
+            ccNodeSetPosition(bg, 0.0f, cs.height * ccNodeGetScaleY(bg));
+            ccNodeSetTag(bg, kTagBg);
+            ccNodeAddChildZ(self, bg, 2);
         }
 
-        if (void *cg = createSprite("startup/1080/cg_ans.jpg"))
+        if (void *cg = ccCreateSprite("startup/1080/cg_ans.jpg"))
         {
-            const Size cs = nodeGetContentSize(cg);
+            const Size cs = ccNodeGetContentSize(cg);
             if (cs.width > 0.0f && cs.height > 0.0f)
             {
                 const float sx = W / cs.width;
                 const float sy = H / cs.height;
-                nodeSetScale(cg, sx > sy ? sx : sy);
+                ccNodeSetScale(cg, sx > sy ? sx : sy);
             }
-            nodeSetAnchorPoint(cg, 0.5f, 1.0f);
-            nodeSetPosition(cg, W * 0.5f, H);
-            nodeSetVisible(cg, false);
-            nodeAddChildZ(self, cg, 2);
+            ccNodeSetAnchorPoint(cg, 0.5f, 1.0f);
+            ccNodeSetPosition(cg, W * 0.5f, H);
+            ccNodeSetVisible(cg, false);
+            ccNodeAddChildZ(self, cg, 2);
             *cgSlot = cg;
         }
 
-        if (void *overlay = createLayerColor(Color4B{0, 0, 0, 255}))
+        if (void *overlay = ccCreateLayerColor(Color4B{0, 0, 0, 255}))
         {
-            nodeSetOpacity(overlay, 255);
-            nodeSetTag(overlay, kTagAnsOverlay);
-            nodeAddChildZ(self, overlay, 2);
+            ccNodeSetOpacity(overlay, 255);
+            ccNodeSetTag(overlay, kTagAnsOverlay);
+            ccNodeAddChildZ(self, overlay, 2);
         }
 
-        if (void *drop = createSprite("startup/1080/ans_drop.png"))
+        if (void *drop = ccCreateSprite("startup/1080/ans_drop.png"))
         {
-            nodeSetAnchorPoint(drop, 0.5f, 0.0f);
-            nodeSetPosition(drop, W * 0.5f, static_cast<float>(layoutOffset(0)));
-            nodeSetOpacity(drop, 0);
-            nodeSetTag(drop, kTagAnsDrop);
-            nodeAddChildZ(self, drop, 2);
+            ccNodeSetAnchorPoint(drop, 0.5f, 0.0f);
+            ccNodeSetPosition(drop, W * 0.5f, static_cast<float>(layoutOffset(0)));
+            ccNodeSetOpacity(drop, 0);
+            ccNodeSetTag(drop, kTagAnsDrop);
+            ccNodeAddChildZ(self, drop, 2);
         }
 
-        if (void *mask = createSprite("startup/1080/ans_drop_mask.png"))
+        if (void *mask = ccCreateSprite("startup/1080/ans_drop_mask.png"))
         {
-            nodeSetPosition(mask, W * 0.5f, H * 0.5f);
-            nodeSetOpacity(mask, 255);
-            nodeSetTag(mask, kTagAnsDropMask);
-            nodeAddChildZ(self, mask, 2);
+            ccNodeSetPosition(mask, W * 0.5f, H * 0.5f);
+            ccNodeSetOpacity(mask, 255);
+            ccNodeSetTag(mask, kTagAnsDropMask);
+            ccNodeAddChildZ(self, mask, 2);
         }
 
-        if (void *balloon = createSprite("startup/1080/ans_balloon.png"))
+        if (void *balloon = ccCreateSprite("startup/1080/ans_balloon.png"))
         {
-            const Size cs = nodeGetContentSize(balloon);
+            const Size cs = ccNodeGetContentSize(balloon);
             if (cs.width > 0.0f)
-                nodeSetScale(balloon, W / cs.width);
-            nodeSetAnchorPoint(balloon, 0.5f, 0.0f);
-            nodeSetPosition(balloon, W * 0.5f, H);
-            nodeSetOpacity(balloon, 255);
-            nodeSetTag(balloon, kTagAnsBalloon);
-            nodeAddChildZ(self, balloon, 1);
+                ccNodeSetScale(balloon, W / cs.width);
+            ccNodeSetAnchorPoint(balloon, 0.5f, 0.0f);
+            ccNodeSetPosition(balloon, W * 0.5f, H);
+            ccNodeSetOpacity(balloon, 255);
+            ccNodeSetTag(balloon, kTagAnsBalloon);
+            ccNodeAddChildZ(self, balloon, 1);
         }
 
-        if (void *ansBg = createSprite("startup/1080/ans_bg.png"))
+        if (void *ansBg = ccCreateSprite("startup/1080/ans_bg.png"))
         {
-            const Size cs = nodeGetContentSize(ansBg);
+            const Size cs = ccNodeGetContentSize(ansBg);
             if (cs.width > 0.0f)
-                nodeSetScale(ansBg, W / cs.width);
-            nodeSetAnchorPoint(ansBg, 0.5f, 0.0f);
-            nodeSetPosition(ansBg, W * 0.5f, 0.0f);
-            nodeSetOpacity(ansBg, 255);
-            nodeSetTag(ansBg, kTagAnsBg);
-            nodeAddChildZ(self, ansBg, 1);
+                ccNodeSetScale(ansBg, W / cs.width);
+            ccNodeSetAnchorPoint(ansBg, 0.5f, 0.0f);
+            ccNodeSetPosition(ansBg, W * 0.5f, 0.0f);
+            ccNodeSetOpacity(ansBg, 255);
+            ccNodeSetTag(ansBg, kTagAnsBg);
+            ccNodeAddChildZ(self, ansBg, 1);
         }
 
         // 4. 花环（this+0x318）与旋转图标（this+0x310）
-        if (void *wreath = createSprite("startup/start_wreath_nextstage.png"))
+        if (void *wreath = ccCreateSprite("startup/start_wreath_nextstage.png"))
         {
             *wreathSlot = wreath;
-            nodeAddChildZ(self, wreath, 2);
-            nodeSetPosition(wreath, W * 0.5f, H * 0.5f - 30.0f);
-            nodeSetScale(wreath, 0.5f);
-            nodeRunAction(wreath, makeFadeIn(0.5f));
+            ccNodeAddChildZ(self, wreath, 2);
+            ccNodeSetPosition(wreath, W * 0.5f, H * 0.5f - 30.0f);
+            ccNodeSetScale(wreath, 0.5f);
+            ccNodeRunAction(wreath, ccMakeFadeIn(0.5f));
         }
 
-        if (void *icon = createSprite("startup/start_icon.png"))
+        if (void *icon = ccCreateSprite("startup/start_icon.png"))
         {
             *iconSlot = icon;
-            nodeAddChildZ(self, icon, 2);
-            nodeSetPosition(icon, W * 0.5f, H * 0.5f);
-            nodeSetScale(icon, 0.5f);
+            ccNodeAddChildZ(self, icon, 2);
+            ccNodeSetPosition(icon, W * 0.5f, H * 0.5f);
+            ccNodeSetScale(icon, 0.5f);
 
-            void *fade = makeFadeIn(0.5f);
-            void *s1 = wrapEase(OFF_NS_EaseIconIn, makeScaleTo2(0.5f, 0.01f, 0.5f));
-            void *s2 = wrapEase(OFF_NS_EaseIconOut, makeScaleTo2(0.5f, 0.5f, 0.5f));
+            void *fade = ccMakeFadeIn(0.5f);
+            void *s1 = ccWrapEase(OFF_NS_EaseIconIn, ccMakeScaleTo2(0.5f, 0.01f, 0.5f));
+            void *s2 = ccWrapEase(OFF_NS_EaseIconOut, ccMakeScaleTo2(0.5f, 0.5f, 0.5f));
             void *seq = reinterpret_cast<void *(*)(void *, ...)>(g_base + OFF_SequenceCreate)(s1, s2, nullptr);
-            void *rep = makeRepeat(seq, 0x7FFFFFFFu);
+            void *rep = ccMakeRepeat(seq, 0x7FFFFFFFu);
             void *spawn = reinterpret_cast<void *(*)(void *, ...)>(g_base + OFF_SpawnCreate)(fade, rep, nullptr);
-            nodeRunAction(icon, spawn);
+            ccNodeRunAction(icon, spawn);
         }
 
         if (void *charNode = childByName(csbRoot, "characterContainer"))
         {
             if (g_hasCharInitTransform)
             {
-                nodeSetPosition(charNode, g_charInitX, g_charInitY);
-                nodeSetScale(charNode, g_charInitScale);
+                ccNodeSetPosition(charNode, g_charInitX, g_charInitY);
+                ccNodeSetScale(charNode, g_charInitScale);
             }
             const float s = scaleHelper(1.0f, 1.2f);
             if (s > 1.0f)
             {
-                const float curY = nodeGetPositionY(charNode);
-                nodeSetPosition(charNode, (s - 1.0f) * -550.0f, curY + (s - 1.0f) * -250.0f);
-                nodeSetScale(charNode, scaleHelper(s, s));
+                const float curY = ccNodeGetPositionY(charNode);
+                ccNodeSetPosition(charNode, (s - 1.0f) * -550.0f, curY + (s - 1.0f) * -250.0f);
+                ccNodeSetScale(charNode, scaleHelper(s, s));
             }
         }
 
@@ -655,16 +399,16 @@ namespace
     {
         if (!self)
             return;
-        if (void *drop = nodeGetChildByTag(self, kTagAnsDrop))
-            nodeSetLocalZOrder(drop, 4);
+        if (void *drop = ccNodeGetChildByTag(self, kTagAnsDrop))
+            ccNodeSetLocalZOrder(drop, 4);
     }
 
     static void onAnsRevealBg(void *self)
     {
         if (!self)
             return;
-        if (void *bg = nodeGetChildByTag(self, kTagBg))
-            nodeSetLocalZOrder(bg, 0);
+        if (void *bg = ccNodeGetChildByTag(self, kTagBg))
+            ccNodeSetLocalZOrder(bg, 0);
     }
 
     static void playNextStageBgmAndAns(void *self)
@@ -675,7 +419,7 @@ namespace
         if (*reinterpret_cast<uint8_t *>(static_cast<char *>(self) + 0x34E) != 0)
             return;
 
-        if (void *audioMgr = getAudioManager())
+        if (void *audioMgr = gameGetAudioManager())
         {
             reinterpret_cast<void (*)(void *, int, int)>(g_base + OFF_NS_AudioPlayBGM)(
                 audioMgr, kBgmNextStageFull, kBgmNextStageLoop);
@@ -686,65 +430,65 @@ namespace
         if (*reinterpret_cast<uint8_t *>(static_cast<char *>(self) + 0x350) != 0)
             return;
 
-        const Size vis = getVisibleSize();
+        const Size vis = gameGetVisibleSize();
         const float H = vis.height;
 
-        if (void *drop = nodeGetChildByTag(self, kTagAnsDrop))
+        if (void *drop = ccNodeGetChildByTag(self, kTagAnsDrop))
         {
             void *seq = reinterpret_cast<void *(*)(void *, ...)>(g_base + OFF_SequenceCreate)(
-                makeFadeIn(1.0f),
-                makeDelayTime(0.5f),
+                ccMakeFadeIn(1.0f),
+                ccMakeDelayTime(0.5f),
                 makeCallFunc(&onAnsDropPeak, self),
-                makeFadeOut(1.0f),
+                ccMakeFadeOut(1.0f),
                 nullptr);
-            nodeRunAction(drop, seq);
+            ccNodeRunAction(drop, seq);
         }
 
-        if (void *overlay = nodeGetChildByTag(self, kTagAnsOverlay))
+        if (void *overlay = ccNodeGetChildByTag(self, kTagAnsOverlay))
         {
             void *seq = reinterpret_cast<void *(*)(void *, ...)>(g_base + OFF_SequenceCreate)(
-                makeDelayTime(2.3f),
+                ccMakeDelayTime(2.3f),
                 makeCallFunc(&onAnsRevealBg, self),
-                makeFadeOut(0.5f),
-                makeRemoveSelf(true),
+                ccMakeFadeOut(0.5f),
+                ccMakeRemoveSelf(true),
                 nullptr);
-            nodeRunAction(overlay, seq);
+            ccNodeRunAction(overlay, seq);
         }
 
-        if (void *mask = nodeGetChildByTag(self, kTagAnsDropMask))
+        if (void *mask = ccNodeGetChildByTag(self, kTagAnsDropMask))
         {
             void *seq = reinterpret_cast<void *(*)(void *, ...)>(g_base + OFF_SequenceCreate)(
-                makeDelayTime(0.1f),
-                wrapEase(OFF_NS_EaseCgOut, makeScaleTo1(1.0f, 300.0f)),
-                makeDelayTime(1.2f),
-                makeScaleTo1(0.0f, 1.0f),
-                wrapEase(OFF_NS_EaseCgOut, makeScaleTo1(0.5f, 300.0f)),
-                makeFadeOut(0.5f),
-                makeRemoveSelf(true),
+                ccMakeDelayTime(0.1f),
+                ccWrapEase(OFF_NS_EaseCgOut, ccMakeScaleTo1(1.0f, 300.0f)),
+                ccMakeDelayTime(1.2f),
+                ccMakeScaleTo1(0.0f, 1.0f),
+                ccWrapEase(OFF_NS_EaseCgOut, ccMakeScaleTo1(0.5f, 300.0f)),
+                ccMakeFadeOut(0.5f),
+                ccMakeRemoveSelf(true),
                 nullptr);
-            nodeRunAction(mask, seq);
+            ccNodeRunAction(mask, seq);
         }
 
         float refX = vis.width * 0.5f;
-        if (void *ansBg = nodeGetChildByTag(self, kTagAnsBg))
+        if (void *ansBg = ccNodeGetChildByTag(self, kTagAnsBg))
         {
-            refX = nodeGetPositionX(ansBg);
-            const Size cs = nodeGetContentSize(ansBg);
-            const float targetY = H - cs.height * nodeGetScale(ansBg);
-            void *move = wrapEase(OFF_NS_EaseBgScroll, makeMoveTo(17.5f, refX, targetY));
+            refX = ccNodeGetPositionX(ansBg);
+            const Size cs = ccNodeGetContentSize(ansBg);
+            const float targetY = H - cs.height * ccNodeGetScale(ansBg);
+            void *move = ccWrapEase(OFF_NS_EaseBgScroll, ccMakeMoveTo(17.5f, refX, targetY));
             void *seq = reinterpret_cast<void *(*)(void *, ...)>(g_base + OFF_SequenceCreate)(
-                makeDelayTime(3.05f), move, nullptr);
-            nodeRunAction(ansBg, seq);
+                ccMakeDelayTime(3.05f), move, nullptr);
+            ccNodeRunAction(ansBg, seq);
         }
 
-        if (void *balloon = nodeGetChildByTag(self, kTagAnsBalloon))
+        if (void *balloon = ccNodeGetChildByTag(self, kTagAnsBalloon))
         {
-            const Size cs = nodeGetContentSize(balloon);
-            const float targetY = H - cs.height * nodeGetScale(balloon);
-            void *move = wrapEase(OFF_NS_EaseBgScroll, makeMoveTo(17.5f, refX, targetY));
+            const Size cs = ccNodeGetContentSize(balloon);
+            const float targetY = H - cs.height * ccNodeGetScale(balloon);
+            void *move = ccWrapEase(OFF_NS_EaseBgScroll, ccMakeMoveTo(17.5f, refX, targetY));
             void *seq = reinterpret_cast<void *(*)(void *, ...)>(g_base + OFF_SequenceCreate)(
-                makeDelayTime(3.05f), move, nullptr);
-            nodeRunAction(balloon, seq);
+                ccMakeDelayTime(3.05f), move, nullptr);
+            ccNodeRunAction(balloon, seq);
         }
     }
 
@@ -757,54 +501,54 @@ namespace
         void *cg = *reinterpret_cast<void **>(static_cast<char *>(self) + 0x340);
         if (cg)
         {
-            nodeSetVisible(cg, true);
+            ccNodeSetVisible(cg, true);
 
-            if (!nodeGetChildByTag(cg, kTagCgGlow))
+            if (!ccNodeGetChildByTag(cg, kTagCgGlow))
             {
                 void *tex = gameVcall<void *(*)(void *)>(cg, OFF_VT_GET_TEXTURE);
                 if (tex)
                 {
-                    if (void *glow = createSpriteWithTexture(tex))
+                    if (void *glow = ccCreateSpriteWithTexture(tex))
                     {
-                        nodeSetTag(glow, kTagCgGlow);
-                        nodeSetOpacity(glow, 0);
-                        const Size cs = nodeGetContentSize(glow);
-                        nodeSetPosition(glow, cs.width * 0.5f, cs.height * 0.5f);
+                        ccNodeSetTag(glow, kTagCgGlow);
+                        ccNodeSetOpacity(glow, 0);
+                        const Size cs = ccNodeGetContentSize(glow);
+                        ccNodeSetPosition(glow, cs.width * 0.5f, cs.height * 0.5f);
                         const BlendFunc additive = {0x0302u, 1u}; // GL_SRC_ALPHA, GL_ONE
                         gameVcall<void (*)(void *, const BlendFunc *)>(glow, OFF_VT_SET_BLEND_FUNC, &additive);
-                        nodeAddChild(cg, glow);
+                        ccNodeAddChild(cg, glow);
 
                         void *fadeSeq = reinterpret_cast<void *(*)(void *, ...)>(g_base + OFF_SequenceCreate)(
-                            makeFadeTo(0.7f, 35), makeFadeTo(2.1f, 0), nullptr);
+                            ccMakeFadeTo(0.7f, 35), ccMakeFadeTo(2.1f, 0), nullptr);
                         void *scaleSeq = reinterpret_cast<void *(*)(void *, ...)>(g_base + OFF_SequenceCreate)(
-                            wrapEase(OFF_NS_EaseCgOut, makeScaleTo1(0.7f, 1.02f)),
-                            wrapEase(OFF_NS_EaseCgIn, makeScaleTo1(2.1f, 1.0f)),
+                            ccWrapEase(OFF_NS_EaseCgOut, ccMakeScaleTo1(0.7f, 1.02f)),
+                            ccWrapEase(OFF_NS_EaseCgIn, ccMakeScaleTo1(2.1f, 1.0f)),
                             nullptr);
                         void *spawn = reinterpret_cast<void *(*)(void *, ...)>(g_base + OFF_SpawnCreate)(
-                            makeRepeat(fadeSeq, 0x7FFFFFFFu),
-                            makeRepeat(scaleSeq, 0x7FFFFFFFu),
+                            ccMakeRepeat(fadeSeq, 0x7FFFFFFFu),
+                            ccMakeRepeat(scaleSeq, 0x7FFFFFFFu),
                             nullptr);
-                        nodeRunAction(glow, spawn);
+                        ccNodeRunAction(glow, spawn);
                     }
                 }
             }
         }
 
-        if (void *bg = nodeGetChildByTag(self, kTagBg))
+        if (void *bg = ccNodeGetChildByTag(self, kTagBg))
         {
-            nodeStopAllActions(bg);
-            nodeSetVisible(bg, false);
+            ccNodeStopAllActions(bg);
+            ccNodeSetVisible(bg, false);
         }
 
         static constexpr int kAnsTags[5] = {
             kTagAnsBalloon, kTagAnsDrop, kTagAnsBg, kTagAnsOverlay, kTagAnsDropMask};
         for (int tag : kAnsTags)
         {
-            if (void *n = nodeGetChildByTag(self, tag))
+            if (void *n = ccNodeGetChildByTag(self, tag))
             {
-                nodeStopAllActions(n);
-                nodeSetOpacity(n, 0);
-                nodeRemoveFromParent(n);
+                ccNodeStopAllActions(n);
+                ccNodeSetOpacity(n, 0);
+                ccNodeRemoveFromParent(n);
             }
         }
     }
@@ -823,9 +567,9 @@ namespace
                 {
                     if (void *charNode = childByName(node, "characterContainer"))
                     {
-                        g_charInitX = nodeGetPositionX(charNode);
-                        g_charInitY = nodeGetPositionY(charNode);
-                        g_charInitScale = nodeGetScale(charNode);
+                        g_charInitX = ccNodeGetPositionX(charNode);
+                        g_charInitY = ccNodeGetPositionY(charNode);
+                        g_charInitScale = ccNodeGetScale(charNode);
                         g_hasCharInitTransform = true;
                     }
                 }
@@ -881,7 +625,7 @@ namespace
     {
         if (id == kNextStageId)
         {
-            const Size vis = getVisibleSize();
+            const Size vis = gameGetVisibleSize();
             return static_cast<int>(vis.height);
         }
         return reinterpret_cast<int (*)(int, void *)>(g_getBgYOffsetTramp.cave)(id, sprite);
@@ -908,21 +652,21 @@ namespace
 
         reinterpret_cast<void (*)()>(g_base + OFF_NS_StartScreen_hideLoading)();
 
-        if (void *bg = nodeGetChildByTag(self, kTagBg))
+        if (void *bg = ccNodeGetChildByTag(self, kTagBg))
         {
             const int destY = nsGetBgYOffsetHook(kNextStageId, bg);
             *reinterpret_cast<int32_t *>(g_base + OFF_NS_DestY) = destY;
-            void *move = wrapEase(OFF_NS_EaseBgScroll,
-                                  makeMoveTo(17.75f, 0.0f, static_cast<float>(destY)));
+            void *move = ccWrapEase(OFF_NS_EaseBgScroll,
+                                    ccMakeMoveTo(17.75f, 0.0f, static_cast<float>(destY)));
             void *seq = reinterpret_cast<void *(*)(void *, ...)>(g_base + OFF_SequenceCreate)(
-                makeDelayTime(3.5f), move, nullptr);
-            nodeRunAction(bg, seq);
+                ccMakeDelayTime(3.5f), move, nullptr);
+            ccNodeRunAction(bg, seq);
         }
 
         if (void *csb = *reinterpret_cast<void **>(static_cast<char *>(self) + 0x2F8))
         {
             if (void *lt = childByName(csb, "loadingText"))
-                nodeRunAction(lt, makeFadeOut(0.4f));
+                ccNodeRunAction(lt, ccMakeFadeOut(0.4f));
         }
 
         if (void *tl = *reinterpret_cast<void **>(static_cast<char *>(self) + 0x300))
@@ -931,18 +675,18 @@ namespace
             if (*reinterpret_cast<uint8_t *>(static_cast<char *>(self) + 0x350) == 0)
             {
                 void *introSeq = reinterpret_cast<void *(*)(void *, ...)>(g_base + OFF_SequenceCreate)(
-                    makeDelayTime(6.25f),
+                    ccMakeDelayTime(6.25f),
                     makeCallFunc(&startNextStageIntroTimeline, self),
                     nullptr);
-                nodeRunAction(self, introSeq);
+                ccNodeRunAction(self, introSeq);
             }
         }
 
         void *bgmSeq = reinterpret_cast<void *(*)(void *, ...)>(g_base + OFF_SequenceCreate)(
-            makeDelayTime(0.45f),
+            ccMakeDelayTime(0.45f),
             makeCallFunc(&playNextStageBgmAndAns, self),
             nullptr);
-        nodeRunAction(self, bgmSeq);
+        ccNodeRunAction(self, bgmSeq);
     }
 
     static uintptr_t nsOnLoadingEndHook(void *functor)
@@ -1032,7 +776,7 @@ namespace
             *reinterpret_cast<uint8_t *>(static_cast<char *>(self) + 0x350) != 0)
         {
             finishNextStageIntro(self);
-            if (void *audioMgr = getAudioManager())
+            if (void *audioMgr = gameGetAudioManager())
             {
                 const int curMs = reinterpret_cast<int (*)(void *)>(
                     g_base + OFF_NS_AudioGetTimeMs)(audioMgr);
@@ -1061,23 +805,23 @@ namespace
         if (void *mainGlass = childByName(csb, "mainGlass"))
         {
             void *seq = reinterpret_cast<void *(*)(void *, ...)>(g_base + OFF_SequenceCreate)(
-                wrapEase(OFF_NS_EaseCgOut, makeScaleTo1(1.26f, 1.02f)),
-                wrapEase(OFF_NS_EaseCgIn, makeScaleTo1(1.26f, 1.0f)),
+                ccWrapEase(OFF_NS_EaseCgOut, ccMakeScaleTo1(1.26f, 1.02f)),
+                ccWrapEase(OFF_NS_EaseCgIn, ccMakeScaleTo1(1.26f, 1.0f)),
                 nullptr);
-            nodeRunAction(mainGlass, makeRepeat(seq, 0x7FFFFFFFu));
+            ccNodeRunAction(mainGlass, ccMakeRepeat(seq, 0x7FFFFFFFu));
         }
 
         if (void *mainGlass2 = childByName(csb, "mainGlass2"))
         {
             void *seq = reinterpret_cast<void *(*)(void *, ...)>(g_base + OFF_SequenceCreate)(
-                wrapEase(OFF_NS_EaseCgOut, makeScaleTo1(1.26f, 1.08f)),
-                wrapEase(OFF_NS_EaseCgIn, makeScaleTo1(1.26f, 1.0f)),
+                ccWrapEase(OFF_NS_EaseCgOut, ccMakeScaleTo1(1.26f, 1.08f)),
+                ccWrapEase(OFF_NS_EaseCgIn, ccMakeScaleTo1(1.26f, 1.0f)),
                 nullptr);
             void *spawn = reinterpret_cast<void *(*)(void *, ...)>(g_base + OFF_SpawnCreate)(
-                makeFadeTo(0.4f, 150),
-                makeRepeat(seq, 0x7FFFFFFFu),
+                ccMakeFadeTo(0.4f, 150),
+                ccMakeRepeat(seq, 0x7FFFFFFFu),
                 nullptr);
-            nodeRunAction(mainGlass2, spawn);
+            ccNodeRunAction(mainGlass2, spawn);
         }
 
         if (void *mainWhite2 = childByName(csb, "mainWhite2"))
@@ -1085,34 +829,34 @@ namespace
             const BlendFunc additive = {0x0302u, 1u}; // GL_SRC_ALPHA, GL_ONE
             gameVcall<void (*)(void *, const BlendFunc *)>(mainWhite2, OFF_VT_SET_BLEND_FUNC, &additive);
             void *seq = reinterpret_cast<void *(*)(void *, ...)>(g_base + OFF_SequenceCreate)(
-                makeFadeTo(2.52f, 40),
-                makeFadeTo(2.52f, 0),
+                ccMakeFadeTo(2.52f, 40),
+                ccMakeFadeTo(2.52f, 0),
                 nullptr);
-            nodeRunAction(mainWhite2, makeRepeat(seq, 0x7FFFFFFFu));
+            ccNodeRunAction(mainWhite2, ccMakeRepeat(seq, 0x7FFFFFFFu));
         }
 
         if (void *mainTitle2 = childByName(csb, "mainTitle2"))
         {
-            nodeSetVisible(mainTitle2, true);
+            ccNodeSetVisible(mainTitle2, true);
             void *p1 = reinterpret_cast<void *(*)(void *, ...)>(g_base + OFF_SpawnCreate)(
-                makeFadeTo(1.26f, 220),
-                makeScaleTo1(1.26f, 1.04f),
+                ccMakeFadeTo(1.26f, 220),
+                ccMakeScaleTo1(1.26f, 1.04f),
                 nullptr);
             void *p2 = reinterpret_cast<void *(*)(void *, ...)>(g_base + OFF_SpawnCreate)(
-                makeFadeTo(1.26f, 0),
-                makeScaleTo1(2.52f, 1.0f),
+                ccMakeFadeTo(1.26f, 0),
+                ccMakeScaleTo1(2.52f, 1.0f),
                 nullptr);
             void *seq = reinterpret_cast<void *(*)(void *, ...)>(g_base + OFF_SequenceCreate)(p1, p2, nullptr);
-            nodeRunAction(mainTitle2, makeRepeat(seq, 0x7FFFFFFFu));
+            ccNodeRunAction(mainTitle2, ccMakeRepeat(seq, 0x7FFFFFFFu));
         }
 
         if (void *titleGlow = childByName(csb, "titleGlow"))
         {
             void *seq = reinterpret_cast<void *(*)(void *, ...)>(g_base + OFF_SequenceCreate)(
-                makeFadeTo(1.26f, 220),
-                makeFadeTo(1.26f, 50),
+                ccMakeFadeTo(1.26f, 220),
+                ccMakeFadeTo(1.26f, 50),
                 nullptr);
-            nodeRunAction(titleGlow, makeRepeat(seq, 0x7FFFFFFFu));
+            ccNodeRunAction(titleGlow, ccMakeRepeat(seq, 0x7FFFFFFFu));
         }
 
         if (void *charNode = childByName(csb, "characterContainer"))
@@ -1122,10 +866,10 @@ namespace
             {
                 if (void *ch = childByName(charNode, name))
                 {
-                    void *down = wrapEase(OFF_NS_EaseBgScroll, makeMoveBy(3.0f, 0.0f, -15.0f));
-                    void *up = wrapEase(OFF_NS_EaseBgScroll, makeMoveBy(3.0f, 0.0f, 15.0f));
+                    void *down = ccWrapEase(OFF_NS_EaseBgScroll, ccMakeMoveBy(3.0f, 0.0f, -15.0f));
+                    void *up = ccWrapEase(OFF_NS_EaseBgScroll, ccMakeMoveBy(3.0f, 0.0f, 15.0f));
                     void *seq = reinterpret_cast<void *(*)(void *, ...)>(g_base + OFF_SequenceCreate)(down, up, nullptr);
-                    nodeRunAction(ch, makeRepeat(seq, 0x7FFFFFFFu));
+                    ccNodeRunAction(ch, ccMakeRepeat(seq, 0x7FFFFFFFu));
                 }
             }
         }
@@ -1141,7 +885,7 @@ namespace
         if (!self)
             return;
 
-        const Size vis = getVisibleSize();
+        const Size vis = gameGetVisibleSize();
         const float W = vis.width;
         const float H = vis.height;
 
@@ -1151,22 +895,22 @@ namespace
             ScopedGameStr cgPath("startup/1080/cg_ans.jpg");
             gameVcall<void (*)(void *, const GameStr *)>(bg, OFF_VT_SET_TEXTURE, cgPath.get());
 
-            const Size cs = nodeGetContentSize(bg);
+            const Size cs = ccNodeGetContentSize(bg);
             if (cs.width > 0.0f && cs.height > 0.0f)
             {
                 const float sx = W / cs.width;
                 const float sy = H / cs.height;
-                nodeSetScale(bg, sx > sy ? sx : sy);
+                ccNodeSetScale(bg, sx > sy ? sx : sy);
             }
-            nodeSetAnchorPoint(bg, 0.5f, 1.0f);
-            nodeSetPosition(bg, W * 0.5f, H);
+            ccNodeSetAnchorPoint(bg, 0.5f, 1.0f);
+            ccNodeSetPosition(bg, W * 0.5f, H);
         }
 
         void **csbSlot = reinterpret_cast<void **>(static_cast<char *>(self) + 0x2F8);
         void **tlSlot = reinterpret_cast<void **>(static_cast<char *>(self) + 0x300);
         if (*csbSlot)
         {
-            nodeRemoveFromParent(*csbSlot);
+            ccNodeRemoveFromParent(*csbSlot);
             *csbSlot = nullptr;
             *tlSlot = nullptr;
         }
@@ -1179,28 +923,28 @@ namespace
 
         *csbSlot = csb;
         *tlSlot = tl;
-        nodeSetAnchorPoint(csb, 0.5f, 0.5f);
-        nodeSetPosition(csb, W * 0.5f, H * 0.5f);
+        ccNodeSetAnchorPoint(csb, 0.5f, 0.5f);
+        ccNodeSetPosition(csb, W * 0.5f, H * 0.5f);
 
         if (void *charNode = childByName(csb, "characterContainer"))
         {
             const float s = scaleHelper(1.0f, 1.2f);
             if (s > 1.0f)
             {
-                const float curY = nodeGetPositionY(charNode);
-                nodeSetPosition(charNode, (s - 1.0f) * -550.0f, curY + (s - 1.0f) * -250.0f);
-                nodeSetScale(charNode, scaleHelper(s, s));
+                const float curY = ccNodeGetPositionY(charNode);
+                ccNodeSetPosition(charNode, (s - 1.0f) * -550.0f, curY + (s - 1.0f) * -250.0f);
+                ccNodeSetScale(charNode, scaleHelper(s, s));
             }
             float t = 0.0f;
             if (H > 720.0f)
                 t = (H >= 960.0f) ? 1.0f : (H - 720.0f) / 240.0f;
             const float yOff = 65.0f + (50.0f - 65.0f) * t;
-            nodeSetPositionY(charNode, nodeGetPositionY(charNode) - yOff);
+            ccNodeSetPositionY(charNode, ccNodeGetPositionY(charNode) - yOff);
         }
 
         if (tl)
         {
-            nodeRunAction(csb, tl);
+            ccNodeRunAction(csb, tl);
             if ((flag & 1) != 0)
             {
                 gameVcall<void (*)(void *, int, int)>(
@@ -1218,14 +962,14 @@ namespace
         for (const char *name : kShowNodes)
         {
             if (void *n = childByName(csb, name))
-                nodeSetVisible(n, true);
+                ccNodeSetVisible(n, true);
         }
 
         void *loopSeq = reinterpret_cast<void *(*)(void *, ...)>(g_base + OFF_SequenceCreate)(
-            makeDelayTime(0.2f),
+            ccMakeDelayTime(0.2f),
             makeCallFunc(&runNextStagePreviewLoop, csb),
             nullptr);
-        nodeRunAction(csb, loopSeq);
+        ccNodeRunAction(csb, loopSeq);
 
         static constexpr const char *kHideNodes[3] = {
             "copyright_text", "copyright_symbol", "lowiro_logo"};
@@ -1233,13 +977,13 @@ namespace
         {
             if (void *n = childByName(csb, name))
             {
-                nodeSetOpacity(n, 0);
-                nodeSetVisible(n, false);
+                ccNodeSetOpacity(n, 0);
+                ccNodeSetVisible(n, false);
             }
         }
 
         void *container = *reinterpret_cast<void **>(static_cast<char *>(self) + 0x2E8);
-        nodeAddChild(container ? container : self, csb);
+        ccNodeAddChild(container ? container : self, csb);
     }
 
     static bool resolveNextStageBgmPath(bool isFull, char *outBuf, size_t outBufSize)
@@ -1358,14 +1102,14 @@ __attribute__((naked)) static void nsTitleListSetupStub()
         "mov x16, x1\n"
         "mov w23, wzr\n"
         "mov w28, #4\n"
-        "sub x11, x29, #0x70\n"
-        "sub x9,  x29, #0xc8\n"
-        "add x10, sp,  #0xf0\n"
-        "orr x27, x11, #1\n"
-        "orr x8,  x9,  #1\n"
-        "add x22, x10, #0x20\n"
-        "str x8,  [sp, #0x28]\n"
-        "br  x16\n");
+        "sub x11, x29, #" NS_STR(OFF_NS_TitleList_FP_OFF1) "\n"
+                                                           "sub x9,  x29, #" NS_STR(OFF_NS_TitleList_FP_OFF2) "\n"
+                                                                                                              "add x10, sp,  #" NS_STR(OFF_NS_TitleList_SP_OFF1) "\n"
+                                                                                                                                                                 "orr x27, x11, #1\n"
+                                                                                                                                                                 "orr x8,  x9,  #1\n"
+                                                                                                                                                                 "add x22, x10, #" NS_STR(OFF_NS_TitleList_SP_OFF2) "\n"
+                                                                                                                                                                                                                    "str x8,  [sp, #" NS_STR(OFF_NS_TitleList_SP_STORE) "]\n"
+                                                                                                                                                                                                                                                                        "br  x16\n");
 }
 
 __attribute__((naked)) static void nsGetTitleNameHook()
@@ -1394,11 +1138,11 @@ void installNextstageHook()
     if (!g_base)
         return;
 
-    if (readWord(g_base + OFF_NS_TitleListLoopCmp) == kCmpX28_0x2C)
+    if (readWord(g_base + OFF_NS_TitleListLoopCmp) == OFF_NS_TitleListCmpOrig)
     {
         patchTrampEntry(g_base + OFF_NS_TitleListSetup,
                         reinterpret_cast<void *>(&nsTitleListSetupStub));
-        patchWord(g_base + OFF_NS_TitleListLoopCmp, kCmpX28_0x30);
+        patchWord(g_base + OFF_NS_TitleListLoopCmp, OFF_NS_TitleListCmpPatched);
     }
 
     g_isUnlockedTramp = installTrampoline(

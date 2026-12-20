@@ -225,3 +225,263 @@ inline float gameRandomTruncNormal(double mu, double sigma, double halfRange)
     } while (val < mu - halfRange || val > mu + halfRange);
     return static_cast<float>(val);
 }
+
+// ============================================================================
+// Cocos2d-x Node / Action 最小桥接层
+// ============================================================================
+
+struct Vec2
+{
+    float x;
+    float y;
+};
+
+struct Vec3
+{
+    float x;
+    float y;
+    float z;
+};
+
+struct Size
+{
+    float width;
+    float height;
+};
+
+struct Color4B
+{
+    uint8_t r;
+    uint8_t g;
+    uint8_t b;
+    uint8_t a;
+};
+
+struct BlendFunc
+{
+    uint32_t src;
+    uint32_t dst;
+};
+
+inline void *gameOpNew(size_t sz)
+{
+    return reinterpret_cast<void *(*)(size_t)>(g_base + OFF_OperatorNew)(sz);
+}
+
+inline void gameOpDelete(void *p)
+{
+    if (p)
+        reinterpret_cast<void (*)(void *)>(g_base + OFF_OperatorDelete)(p);
+}
+
+__attribute__((naked)) static void callGetVisibleSizeWithDirector(
+    Size *out __attribute__((unused)),
+    void *director __attribute__((unused)),
+    uintptr_t fn __attribute__((unused)))
+{
+    asm volatile(
+        "mov x8, x0\n"
+        "mov x0, x1\n"
+        "br  x2\n");
+}
+
+inline Size gameGetVisibleSize()
+{
+    void *director = reinterpret_cast<void *(*)()>(g_base + OFF_Director_getInstance)();
+    Size s = {0.0f, 0.0f};
+    if (director)
+        callGetVisibleSizeWithDirector(&s, director, g_base + OFF_GetVisibleSize);
+    return s;
+}
+
+inline void *gameGetGameManager()
+{
+    auto *got = *reinterpret_cast<void ***>(g_base + OFF_GameManager_ptr);
+    return got ? *got : nullptr;
+}
+
+inline void *gameGetAudioManager()
+{
+    void *gm = gameGetGameManager();
+    if (!gm)
+        return nullptr;
+    return *reinterpret_cast<void **>(static_cast<char *>(gm) + 0x10);
+}
+
+inline void *ccCreateSprite(const char *path)
+{
+    ScopedGameStr s(path);
+    return reinterpret_cast<void *(*)(const GameStr *)>(g_base + OFF_NS_SpriteCreate)(s.get());
+}
+
+inline void *ccCreateSpriteWithTexture(void *tex)
+{
+    return reinterpret_cast<void *(*)(void *)>(g_base + OFF_NS_SpriteCreateWithTexture)(tex);
+}
+
+inline void *ccCreateLayerColor(const Color4B &color)
+{
+    return reinterpret_cast<void *(*)(const Color4B *)>(g_base + OFF_NS_LayerColorCreate)(&color);
+}
+
+inline void ccNodeStopAllActions(void *node)
+{
+    if (node)
+        reinterpret_cast<void (*)(void *)>(g_base + OFF_NS_NodeStopAllActions)(node);
+}
+
+inline void *ccNodeGetChildByTag(void *parent, int tag)
+{
+    if (!parent)
+        return nullptr;
+    return gameVcall<void *(*)(void *, int)>(parent, OFF_VT_GET_CHILD_BY_TAG, tag);
+}
+
+inline Size ccNodeGetContentSize(void *node)
+{
+    const Size *s = gameVcall<const Size *(*)(void *)>(node, OFF_VT_GET_CONTENT_SIZE);
+    return s ? *s : Size{0.0f, 0.0f};
+}
+
+inline void ccNodeSetPosition(void *node, float x, float y)
+{
+    Vec2 p = {x, y};
+    gameVcall<void (*)(void *, const Vec2 *)>(node, OFF_VT_SET_POSITION, &p);
+}
+
+inline void ccNodeSetAnchorPoint(void *node, float x, float y)
+{
+    Vec2 a = {x, y};
+    gameVcall<void (*)(void *, const Vec2 *)>(node, OFF_VT_SET_ANCHOR_POINT, &a);
+}
+
+inline void ccNodeSetScale(void *node, float s)
+{
+    gameVcall<void (*)(void *, float)>(node, OFF_VT_SET_SCALE, s);
+}
+
+inline float ccNodeGetScale(void *node)
+{
+    return gameVcall<float (*)(void *)>(node, OFF_VT_GET_SCALE);
+}
+
+inline float ccNodeGetScaleY(void *node)
+{
+    return gameVcall<float (*)(void *)>(node, OFF_VT_GET_SCALE_Y);
+}
+
+inline float ccNodeGetPositionX(void *node)
+{
+    return gameVcall<float (*)(void *)>(node, OFF_VT_GET_POSITION_X);
+}
+
+inline float ccNodeGetPositionY(void *node)
+{
+    return gameVcall<float (*)(void *)>(node, OFF_VT_GET_POSITION_Y);
+}
+
+inline void ccNodeSetPositionY(void *node, float y)
+{
+    gameVcall<void (*)(void *, float)>(node, OFF_VT_SET_POSITION_Y, y);
+}
+
+inline void ccNodeSetVisible(void *node, bool v)
+{
+    gameVcall<void (*)(void *, int)>(node, OFF_VT_SET_VISIBLE, v ? 1 : 0);
+}
+
+inline void ccNodeSetOpacity(void *node, uint8_t opacity)
+{
+    gameVcall<void (*)(void *, uint8_t)>(node, OFF_VT_SET_OPACITY, opacity);
+}
+
+inline void ccNodeSetTag(void *node, int tag)
+{
+    gameVcall<void (*)(void *, int)>(node, OFF_VT_SET_TAG, tag);
+}
+
+inline void ccNodeSetLocalZOrder(void *node, int z)
+{
+    gameVcall<void (*)(void *, int)>(node, OFF_VT_SET_LOCAL_Z_ORDER, z);
+}
+
+inline void ccNodeAddChild(void *parent, void *child)
+{
+    if (parent && child)
+        gameVcall<void (*)(void *, void *)>(parent, OFF_VT_ADD_CHILD, child);
+}
+
+inline void ccNodeAddChildZ(void *parent, void *child, int z)
+{
+    if (parent && child)
+        gameVcall<void (*)(void *, void *, int)>(parent, OFF_VT_ADD_CHILD_Z, child, z);
+}
+
+inline void ccNodeRemoveFromParent(void *node)
+{
+    if (node)
+        gameVcall<void (*)(void *)>(node, OFF_VT_REMOVE_FROM_PARENT);
+}
+
+inline void ccNodeRunAction(void *node, void *action)
+{
+    if (node && action)
+        gameVcall<void (*)(void *, void *)>(node, OFF_VT_RUN_ACTION, action);
+}
+
+inline void *ccMakeFadeIn(float sec)
+{
+    return reinterpret_cast<void *(*)(float)>(g_base + OFF_MakeFadeIn)(sec);
+}
+
+inline void *ccMakeFadeOut(float sec)
+{
+    return reinterpret_cast<void *(*)(float)>(g_base + OFF_MakeFadeOut)(sec);
+}
+
+inline void *ccMakeFadeTo(float sec, uint8_t opacity)
+{
+    return reinterpret_cast<void *(*)(float, uint8_t)>(g_base + OFF_NS_FadeToCreate)(sec, opacity);
+}
+
+inline void *ccMakeDelayTime(float sec)
+{
+    return reinterpret_cast<void *(*)(float)>(g_base + OFF_MakeDelayTime)(sec);
+}
+
+inline void *ccMakeRemoveSelf(bool cleanup)
+{
+    return reinterpret_cast<void *(*)(int)>(g_base + OFF_MakeRemoveSelf)(cleanup ? 1 : 0);
+}
+
+inline void *ccMakeScaleTo1(float sec, float s)
+{
+    return reinterpret_cast<void *(*)(float, float)>(g_base + OFF_NS_ScaleToCreate1)(sec, s);
+}
+
+inline void *ccMakeScaleTo2(float sec, float sx, float sy)
+{
+    return reinterpret_cast<void *(*)(float, float, float)>(g_base + OFF_NS_ScaleToCreate2)(sec, sx, sy);
+}
+
+inline void *ccMakeMoveTo(float sec, float x, float y)
+{
+    Vec3 pos = {x, y, 0.0f};
+    return reinterpret_cast<void *(*)(const Vec3 *, float)>(g_base + OFF_NS_MoveToCreate)(&pos, sec);
+}
+
+inline void *ccMakeMoveBy(float sec, float dx, float dy)
+{
+    Vec3 delta = {dx, dy, 0.0f};
+    return reinterpret_cast<void *(*)(const Vec3 *, float)>(g_base + OFF_MakeMoveBy)(&delta, sec);
+}
+
+inline void *ccMakeRepeat(void *action, uint32_t times)
+{
+    return reinterpret_cast<void *(*)(void *, uint32_t)>(g_base + OFF_NS_RepeatCreate)(action, times);
+}
+
+inline void *ccWrapEase(uintptr_t off, void *action)
+{
+    return reinterpret_cast<void *(*)(void *)>(g_base + off)(action);
+}

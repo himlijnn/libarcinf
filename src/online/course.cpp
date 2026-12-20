@@ -1,6 +1,7 @@
-// 段位挑战（Course Mode）：主菜单入口 / course/me / score/token/course / 通关本地持久化
+﻿// 段位挑战（Course Mode）：主菜单入口 / course/me / score/token/course / 通关本地持久化
 
-#include "fakeonline/shared.hpp"
+#include "online/shared.hpp"
+#include "../shared.hpp"
 
 #include <cstdio>
 #include <cstring>
@@ -10,7 +11,6 @@ namespace fakeonline
 {
     namespace
     {
-        Trampoline g_mainMenuCourseClick;
         Trampoline g_mainMenuCourseBtnLambda;
         Trampoline g_courseSelectInit;
         Trampoline g_courseMeCb;
@@ -27,27 +27,6 @@ namespace fakeonline
         bool g_pendingCourseConsumeStamina = false;
         bool g_pendingCourseUseBypass = false;
 
-        struct SavedCourseOnlineState
-        {
-            uint8_t *loggedInPtr = nullptr;
-            uint8_t origLoggedIn = 0;
-            uint8_t *offlinePtr = nullptr;
-            uint8_t origOffline = 0;
-            int32_t *staminaIntervalPtr = nullptr;
-            int32_t origStaminaInterval = 0;
-            int32_t *maxStaminaPtr = nullptr;
-            int32_t origMaxStamina = 0;
-            int64_t *nextFragStamTsPtr = nullptr;
-            int64_t origNextFragStamTs = 0;
-            void **userSlot = nullptr;
-            void *origUser = nullptr;
-            void **acctSlot = nullptr;
-            void *origAcct = nullptr;
-            bool valid = false;
-        };
-
-        SavedCourseOnlineState g_savedCourseState;
-        int g_courseSpoofDepth = 0;
         bool g_courseModeSpoofActive = false;
         bool g_inCourseMode = false;
 
@@ -69,110 +48,16 @@ namespace fakeonline
 #endif
         }
 
-        void saveCourseOnlineState()
-        {
-            if (g_savedCourseState.valid)
-                return;
-            g_savedCourseState.loggedInPtr = reinterpret_cast<uint8_t *>(onlineSubSlot(0x124));
-            if (g_savedCourseState.loggedInPtr)
-                g_savedCourseState.origLoggedIn = *g_savedCourseState.loggedInPtr;
-            g_savedCourseState.offlinePtr = reinterpret_cast<uint8_t *>(onlineSubSlot(0x125));
-            if (g_savedCourseState.offlinePtr)
-                g_savedCourseState.origOffline = *g_savedCourseState.offlinePtr;
-            g_savedCourseState.staminaIntervalPtr = reinterpret_cast<int32_t *>(onlineSubSlot(0x180));
-            if (g_savedCourseState.staminaIntervalPtr)
-                g_savedCourseState.origStaminaInterval = *g_savedCourseState.staminaIntervalPtr;
-            g_savedCourseState.maxStaminaPtr = reinterpret_cast<int32_t *>(onlineSubSlot(0x184));
-            if (g_savedCourseState.maxStaminaPtr)
-                g_savedCourseState.origMaxStamina = *g_savedCourseState.maxStaminaPtr;
-            g_savedCourseState.nextFragStamTsPtr = reinterpret_cast<int64_t *>(onlineSubSlot(0x1C8));
-            if (g_savedCourseState.nextFragStamTsPtr)
-                g_savedCourseState.origNextFragStamTs = *g_savedCourseState.nextFragStamTsPtr;
-            g_savedCourseState.userSlot = onlineUserSlot();
-            if (g_savedCourseState.userSlot)
-                g_savedCourseState.origUser = *g_savedCourseState.userSlot;
-            g_savedCourseState.acctSlot = onlineSubSlot(0xC8);
-            if (g_savedCourseState.acctSlot)
-                g_savedCourseState.origAcct = *g_savedCourseState.acctSlot;
-            g_savedCourseState.valid = true;
-        }
-
-        void applyCourseOnlineSpoof(bool withUser)
-        {
-            if (g_savedCourseState.loggedInPtr)
-                *g_savedCourseState.loggedInPtr = 1;
-            if (g_savedCourseState.offlinePtr)
-                *g_savedCourseState.offlinePtr = 0;
-            if (g_savedCourseState.staminaIntervalPtr)
-                *g_savedCourseState.staminaIntervalPtr = 1800000;
-            if (g_savedCourseState.maxStaminaPtr)
-                *g_savedCourseState.maxStaminaPtr = FAKE_INITIAL_STAMINA;
-            if (g_savedCourseState.nextFragStamTsPtr)
-                *g_savedCourseState.nextFragStamTsPtr = getFakeUserNextFragStamTs();
-            if (withUser)
-            {
-                if (g_savedCourseState.userSlot)
-                {
-                    prepareFakeOnlineUser();
-                    syncFakeUserCharacter(g_savedCourseState.origUser);
-                    *g_savedCourseState.userSlot = g_fakeUser;
-                }
-                if (g_savedCourseState.acctSlot && *g_savedCourseState.acctSlot == nullptr)
-                {
-                    memset(g_fakeAccount, 0, sizeof(g_fakeAccount));
-                    g_fakeAccount[0x10] = g_profileShowPtt ? 0 : 1;
-                    *g_savedCourseState.acctSlot = g_fakeAccount;
-                }
-            }
-        }
-
-        void restoreCourseOnlineState()
-        {
-            if (!g_savedCourseState.valid)
-                return;
-            if (g_savedCourseState.acctSlot)
-                *g_savedCourseState.acctSlot = g_savedCourseState.origAcct;
-            if (g_savedCourseState.userSlot)
-                *g_savedCourseState.userSlot = g_savedCourseState.origUser;
-            if (g_savedCourseState.nextFragStamTsPtr)
-                *g_savedCourseState.nextFragStamTsPtr = g_savedCourseState.origNextFragStamTs;
-            if (g_savedCourseState.maxStaminaPtr)
-                *g_savedCourseState.maxStaminaPtr = g_savedCourseState.origMaxStamina;
-            if (g_savedCourseState.staminaIntervalPtr)
-                *g_savedCourseState.staminaIntervalPtr = g_savedCourseState.origStaminaInterval;
-            if (g_savedCourseState.offlinePtr)
-                *g_savedCourseState.offlinePtr = g_savedCourseState.origOffline;
-            if (g_savedCourseState.loggedInPtr)
-                *g_savedCourseState.loggedInPtr = g_savedCourseState.origLoggedIn;
-            g_savedCourseState = SavedCourseOnlineState{};
-        }
-
         class ScopedCourseSpoof
         {
         public:
             explicit ScopedCourseSpoof(bool withUser)
+                : spoof_(OnlineSpoofOptions{withUser, true, false, false, false})
             {
-                loadPrefs();
-                if (!isFakeOnline())
-                    return;
-                active_ = true;
-                if (g_courseSpoofDepth == 0 && !g_courseModeSpoofActive)
-                    saveCourseOnlineState();
-                ++g_courseSpoofDepth;
-                applyCourseOnlineSpoof(withUser);
-            }
-
-            ~ScopedCourseSpoof()
-            {
-                if (!active_)
-                    return;
-                --g_courseSpoofDepth;
-                if (g_courseSpoofDepth == 0 && !g_courseModeSpoofActive)
-                    restoreCourseOnlineState();
             }
 
         private:
-            bool active_ = false;
+            ScopedOnlineSpoof spoof_;
         };
 
         bool isCourseCompleted(const char *courseId)
@@ -347,7 +232,11 @@ namespace fakeonline
         void buildCourseMeJson(std::string &out)
         {
             out.reserve(8192);
-            out = "{\"success\":true,\"value\":{\"courses\":[";
+            char courseHead[96];
+            snprintf(courseHead, sizeof(courseHead),
+                     "{\"success\":true,\"value\":{\"beyond_boost_gauge\":%.2f,\"courses\":[",
+                     getFakeBeyondBoostGauge());
+            out = courseHead;
             char buf[512];
             for (int i = 0; i < kCourseDefCount; ++i)
             {
@@ -462,13 +351,6 @@ namespace fakeonline
             *codeSlot = origCode;
         }
 
-        void onMainMenuCourseClick(void *fnObj, void *senderRef, const int *touchType)
-        {
-            ScopedCourseSpoof spoof(true);
-            reinterpret_cast<void (*)(void *, void *, const int *)>(
-                g_mainMenuCourseClick.cave)(fnObj, senderRef, touchType);
-        }
-
         void onMainMenuCourseBtnLambda(void *fnObj, void *senderRef, const int *touchType)
         {
             ScopedCourseSpoof spoof(true);
@@ -481,12 +363,10 @@ namespace fakeonline
             loadPrefs();
             g_inCourseMode = true;
             syncCourseEffectsState(true);
-            if (isFakeOnline())
+            if (isFakeOnline() && !g_courseModeSpoofActive)
             {
-                if (g_courseSpoofDepth == 0 && !g_courseModeSpoofActive)
-                    saveCourseOnlineState();
                 g_courseModeSpoofActive = true;
-                applyCourseOnlineSpoof(true);
+                enterPersistentOnlineSpoof(OnlineSpoofOptions{true, true, false, false, false});
             }
             ScopedCourseSpoof spoof(true);
             return reinterpret_cast<bool (*)(void *)>(g_courseSelectInit.cave)(self);
@@ -565,21 +445,33 @@ namespace fakeonline
             if (isFakeOnline() && targetResp)
             {
                 ScopedCourseSpoof spoof(true);
-                const int newPtt = potentialRefreshX1000();
-                potentialSetShownPtt(newPtt);
-                std::string rewardsJson = "[]";
-                if (g_inCourseMode && g_pendingCourseRewardId[0] != 0)
-                {
-                    buildCourseRewardsJson(g_pendingCourseRewardId, rewardsJson);
-                    g_pendingCourseRewardId[0] = 0;
-                }
+                const bool hidePtt = (!g_inCourseMode && isInWorldMode() && securityIsNotSaved() != 0);
+                const int newPtt = hidePtt ? potentialGetX1000() : potentialRefreshX1000();
+                if (!hidePtt)
+                    potentialSetShownPtt(newPtt);
                 std::string json;
-                json.reserve(256 + rewardsJson.size());
-                char head[96];
-                snprintf(head, sizeof(head), "{\"success\":true,\"value\":{\"user_rating\":%d,\"rewards\":", newPtt);
-                json = head;
-                json += rewardsJson;
-                json += ",\"cores\":[]}}";
+                if (!g_inCourseMode && isInWorldMode())
+                {
+                    buildWorldScoreSongJson(ctx, newPtt, json);
+                }
+                else
+                {
+                    std::string rewardsJson = "[]";
+                    if (g_inCourseMode && g_pendingCourseRewardId[0] != 0)
+                    {
+                        buildCourseRewardsJson(g_pendingCourseRewardId, rewardsJson);
+                        g_pendingCourseRewardId[0] = 0;
+                    }
+                    json.reserve(256 + rewardsJson.size());
+                    char head[192];
+                    snprintf(head, sizeof(head),
+                             "{\"success\":true,\"value\":{\"beyond_boost_gauge\":%.2f,\"beyond_boost_gauge_usage\":0,"
+                             "\"user_rating\":%d,\"rewards\":",
+                             getFakeBeyondBoostGauge(), newPtt);
+                    json = head;
+                    json += rewardsJson;
+                    json += ",\"cores\":[]}}";
+                }
                 callWithFakeHttpJson(targetResp, json.data(), json.size(), [&]()
                                      { reinterpret_cast<void (*)(void *, void *, void *const *)>(
                                            g_scoreSongCb.cave)(ctx, resp, respRef); });
@@ -703,6 +595,7 @@ namespace fakeonline
                 if (nextFragTs <= nowMs)
                 {
                     addFakeUserStamina(6);
+                    setFakeWorldLockedEndTs(-1);
                     nextFragTs = nowMs + 23LL * 3600000LL;
                     setFakeUserNextFragStamTs(nextFragTs);
                 }
@@ -735,6 +628,7 @@ namespace fakeonline
                 {
                     consumeFakeUserMemories(kMemoriesStaminaCost);
                     addFakeUserStamina(6);
+                    setFakeWorldLockedEndTs(-1);
                     len = snprintf(
                         json, sizeof(json),
                         "{\"success\":true,\"value\":{\"user_id\":1000001,\"stamina\":%d,"
@@ -781,18 +675,40 @@ namespace fakeonline
         if (!g_courseModeSpoofActive)
             return;
         g_courseModeSpoofActive = false;
-        if (g_courseSpoofDepth == 0)
-            restoreCourseOnlineState();
+        exitPersistentOnlineSpoof();
+    }
+
+    void resetFakeCourseRuntimeState()
+    {
+        g_inCourseMode = false;
+        g_activeCourseId[0] = 0;
+        g_pendingCourseRewardId[0] = 0;
+        g_pendingCourseConsumeStamina = false;
+        g_pendingCourseUseBypass = false;
+        exitCourseModeSpoof();
+    }
+
+    void resetFakeCourseData()
+    {
+        resetFakeCourseRuntimeState();
+        char key[48];
+        for (int i = 0; i < kCourseDefCount; ++i)
+        {
+            const char *cid = kCourseDefs[i].courseId;
+            snprintf(key, sizeof(key), "%s%sCompleted", PREF_KEY_COURSE_PREFIX, cid);
+            gameSetBool(key, 0);
+            snprintf(key, sizeof(key), "%s%sScore", PREF_KEY_COURSE_PREFIX, cid);
+            gameSetInt(key, 0);
+            snprintf(key, sizeof(key), "%s%sClearType", PREF_KEY_COURSE_PREFIX, cid);
+            gameSetInt(key, -1);
+        }
     }
 
     void installCourseHooks()
     {
-        g_mainMenuCourseClick = installTrampoline(
-            g_base + OFF_MainMenuScene_onCourseClick,
-            reinterpret_cast<void *>(&onMainMenuCourseClick));
         uintptr_t courseBtnInvoke = *reinterpret_cast<const uintptr_t *>(
             g_base + OFF_MainMenuScene_courseBtnVtable + 0x30);
-        if (courseBtnInvoke && courseBtnInvoke != g_base + OFF_MainMenuScene_onCourseClick)
+        if (courseBtnInvoke)
         {
             g_mainMenuCourseBtnLambda = installTrampoline(
                 courseBtnInvoke,

@@ -40,6 +40,8 @@
 #include "game.hpp"
 #include "hook.hpp"
 #include "offset.hpp"
+#include "online/shared.hpp"
+#include "shared.hpp"
 #include "trampoline.hpp"
 
 typedef void (*PFN_FileNameCtor)(void *obj, int charId);
@@ -63,10 +65,10 @@ static Trampoline g_awaken;
 static Trampoline g_modify;
 static Trampoline g_userslot1;
 
-static const CharInfo *findChar(int id)
+static const CharInfo *findChar(int character_id)
 {
     for (int i = 0; i < g_char_num; i++)
-        if (g_char_info[i].id == id)
+        if (g_char_info[i].character_id == character_id)
             return &g_char_info[i];
     return nullptr;
 }
@@ -205,33 +207,23 @@ static void applyCharStats(int64_t obj, int cid)
     if (!ci)
         return;
     float frag = ci->frag;
-    float prog = ci->step;
-    float over = ci->over;
+    float prog = ci->prog;
+    float overdrive = ci->overdrive;
     const int level = ci->has_uncap ? 30 : 20;
 
     if (!fakeOnlineIsOnlineMode())
     {
         frag = 0.0f;
         prog = 0.0f;
-        over = 0.0f;
-        if (cid == 98)
-            *reinterpret_cast<int *>(obj + 0xE8) = 0;
+        overdrive = 0.0f;
     }
-    else if (cid == 98)
-    {
-        const int s = potentialCountBeyondScores();
-        *reinterpret_cast<int *>(obj + 0xE8) = s;
-        const int bonus = (s > 50) ? 50 : (s < 0 ? 0 : s);
-        frag = ci->frag + static_cast<float>(bonus);
-        prog = ci->step + static_cast<float>(bonus);
-        over = ci->over + static_cast<float>(bonus);
-    }
+    fakeOnlineApplyCharSkillStats(obj, cid, ci->frag, ci->prog, ci->overdrive, frag, prog, overdrive);
 
     *reinterpret_cast<float *>(obj + 0xAC) = frag;
     *reinterpret_cast<float *>(obj + 0xB0) = prog;
-    *reinterpret_cast<float *>(obj + 0xB4) = over;
+    *reinterpret_cast<float *>(obj + 0xB4) = overdrive;
     *reinterpret_cast<int *>(obj + 0xB8) = static_cast<int>(frag);
-    *reinterpret_cast<int *>(obj + 0xBC) = static_cast<int>(prog);
+    *reinterpret_cast<int *>(obj + 0xBC) = ci->has_uncap ? 25000 : 10000;
     *reinterpret_cast<int *>(obj + 0xC0) = level;
     *reinterpret_cast<int *>(obj + 0xC4) = level;
 }
@@ -395,6 +387,7 @@ static void forceAwakenUi(int64_t a1, int64_t obj, int cid)
 int64_t onRenderCharUI(int64_t a1)
 {
     getPrefs::Awakened();
+    fakeOnlineRefreshInsightRenderPatch();
 
     int64_t preObj = a1 ? *(int64_t *)(a1 + 784) : 0;
     int preCid = preObj ? *(int *)(preObj + 12) : -1;
@@ -457,7 +450,6 @@ int64_t onModifyCharState(int64_t a1, int64_t a2, char a3, char a4, char a5)
         settingsSetAwaken(cid, !settingsIsAwakened(cid));
         const int on = settingsIsAwakened(cid);
         *(uint8_t *)(a2 + 201) = (uint8_t)on;
-        *(uint8_t *)(a2 + 280) = (uint8_t)on;
         *(int *)(a2 + 168) = on;
         *(uint8_t *)(a2 + 202) = (uint8_t)(on ? 0 : 1);
         *(int *)(a2 + 192) = 30;
@@ -883,6 +875,10 @@ void installSkillHook()
     (void)installTrampoline(g_base + OFF_CharacterSelect_borderCheck2, (void *)&onBorderCheck2);
     g_charSelectLoadPresets = installTrampoline(g_base + OFF_CharacterSelect_loadPresets, (void *)&onCharSelectLoadPresets);
     g_charSelectLoadPresets_cave = reinterpret_cast<uintptr_t>(g_charSelectLoadPresets.cave);
+    // 经验条满格判定改为静态：level == 20 || level == 30 均满条（orr w9, w10, w11）
+    patchWord(g_base + OFF_ExpBar_fullCheck_World, 0x2A0B0149);
+    patchWord(g_base + OFF_ExpBar_fullCheck_CharUI, 0x2A0B0149);
+    fakeOnlineInstallSkillHooks();
     g_charSelectLoadPresets_done = g_base + OFF_CharacterSelect_loadPresetsDone;
     g_charSelectPresetCheck_done = g_base + OFF_CharacterSelect_presetCheckDone;
     g_charSelectPresetCheck_empty = g_base + OFF_CharacterSelect_presetCheckEmpty;

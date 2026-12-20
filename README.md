@@ -23,10 +23,12 @@ libarcinf.so dynamically modifies libcocos2dcpp.so and supports:
 - All character skills available offline
 - Toggle character awakening state offline
 - Rework video resource paths
-- Full potential system!
-- More settings
-- Fake online mode
 - Next Stage startup
+- Fake online mode
+  - Full potential system!
+  - World Mode
+  - Course Mode
+  - Emulate character skill online
 - ……
 
 The repository only keeps offsets for the latest game version.

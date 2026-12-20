@@ -1,6 +1,7 @@
-// 登录 / 登出 / 注册 / 主菜单 / 网络弹窗 / 好友位与云存档
+﻿// 登录 / 登出 / 注册 / 主菜单 / 网络弹窗 / 好友位与云存档
 
-#include "fakeonline/shared.hpp"
+#include "online/shared.hpp"
+#include "../shared.hpp"
 
 #include <cstdio>
 
@@ -111,6 +112,7 @@ namespace fakeonline
                 gameSetString(PREF_KEY_OFFLINE_USERNAME, g_username);
                 gameSetBool(PREF_KEY_FAKE_ONLINE, 1);
                 skillSyncChar101Username(g_username);
+                settingsRefreshPotentialGate();
                 skillApplyActiveCharStats();
                 refreshFakeOnlineUi();
             }
@@ -219,8 +221,20 @@ namespace fakeonline
                 }
                 g_fakeOnline = false;
                 g_loaded = true;
+                g_presets[0] = -1;
+                g_presets[1] = -1;
+                g_presets[2] = -1;
+                g_presetsLoaded = false;
+                g_avatarId = -1;
+                g_avatarLoaded = false;
+                g_fakeUserInited = false;
+                g_lastUserRoot = nullptr;
+                g_lastResultScene = nullptr;
                 gameSetBool(PREF_KEY_FAKE_ONLINE, 0);
+                resetFakeWorldRuntimeState();
+                resetFakeCourseRuntimeState();
                 skillSyncChar101Username("");
+                settingsRefreshPotentialGate();
                 skillApplyActiveCharStats();
                 g_inFakeLogout = true;
             }
@@ -277,15 +291,20 @@ namespace fakeonline
                 gameSetBool(PREF_KEY_PROFILE_SHOW_PTT, 1);
                 gameSetInt(PREF_KEY_COURSE_BYPASS_TICKET, FAKE_INITIAL_BYPASS_TICKET);
                 gameSetInt(PREF_KEY_MEMORIES, FAKE_INITIAL_MEMORIES);
-                gameSetInt(PREF_KEY_STAMINA, FAKE_INITIAL_STAMINA);
-                gameSetString(PREF_KEY_STAMINA_TS, "");
+                settingsRefreshPotentialGate();
+                resetFakeUserStamina();
                 gameSetString(PREF_KEY_NEXT_FRAG_STAM_TS, "");
+                gameSetInt(PREF_KEY_BEYOND_BOOST_GAUGE, 0);
+                setFakeMayaSkillFlag(false);
+                gameSetInt(PREF_KEY_INSIGHT_STATE, 0);
+                setFakeKanaeStoredProg(0.0);
+                resetFakeWorldData();
+                resetFakeCourseData();
                 g_fakeUserInited = false;
                 skillSyncChar101Username("");
             }
         }
 
-        /* 已移除云端同步与好友上限扩充的延时调度
         void fakeNetCbInvoke(void *net, void *loading, void *isCloudPtr)
         {
             struct
@@ -322,10 +341,9 @@ namespace fakeonline
             void *runningScene = director ? *reinterpret_cast<void **>(static_cast<char *>(director) + 0x140) : nullptr;
             void *net = *reinterpret_cast<void *const *>(static_cast<const char *>(fnObj) + 0x08);
             void *loading = *reinterpret_cast<void *const *>(static_cast<const char *>(fnObj) + 0x10);
-            return runSyncDelayedCall(
-                runningScene, &fakeNetCbInvoke, net, loading, reinterpret_cast<void *>(isCloudSync ? 1 : 0));
+            return runDelayedCall(
+                runningScene, 0.4f, &fakeNetCbInvoke, net, loading, reinterpret_cast<void *>(isCloudSync ? 1 : 0));
         }
-        */
 
         void onLoggedInNetworkCloudSyncCb(
             void *fnObj, const bool *ok, const int *err, const int *mode, void *a4, void *a5)
@@ -335,8 +353,8 @@ namespace fakeonline
             int fakeMode = 2;
             if (isFakeOnline() && ok && !*ok)
             {
-                // if (scheduleFakeNetCbDelay(fnObj, true))
-                //     return;
+                if (scheduleFakeNetCbDelay(fnObj, true))
+                    return;
                 ok = &fakeOk;
                 err = &fakeErr;
                 if (!mode || *mode == 0)
@@ -352,8 +370,8 @@ namespace fakeonline
             bool fakeOk = true;
             if (isFakeOnline() && ok && !*ok)
             {
-                // if (scheduleFakeNetCbDelay(fnObj, false))
-                //     return;
+                if (scheduleFakeNetCbDelay(fnObj, false))
+                    return;
                 ok = &fakeOk;
             }
             reinterpret_cast<void (*)(void *, const bool *, void *, void *, void *, void *)>(
@@ -371,6 +389,7 @@ namespace fakeonline
         void onMainMenuInit(void *self)
         {
             exitCourseModeSpoof();
+            exitWorldModeSpoof();
             g_mainMenuScene = self;
             loadPrefs();
             reinterpret_cast<void (*)(void *)>(g_mainMenuInit.cave)(self);
@@ -380,6 +399,7 @@ namespace fakeonline
         void onMainMenuEnter(void *self)
         {
             exitCourseModeSpoof();
+            exitWorldModeSpoof();
             g_mainMenuScene = self;
             loadPrefs();
             reinterpret_cast<void (*)(void *)>(g_mainMenuEnter.cave)(self);
@@ -389,6 +409,7 @@ namespace fakeonline
         void onMainMenuShowNetworkMenu(void *self)
         {
             exitCourseModeSpoof();
+            exitWorldModeSpoof();
             g_mainMenuScene = self;
             loadPrefs();
             if (self && isFakeOnline())
@@ -577,6 +598,26 @@ namespace fakeonline
             showSongSelectMpButton(self, false);
         }
 
+        void onContinueBadgeClick(int, void *sender)
+        {
+            if (!g_mainMenuScene)
+                return;
+            void *menuRoot = *reinterpret_cast<void *const *>(
+                static_cast<const char *>(g_mainMenuScene) + 0x328);
+            void *worldBtn = menuRoot ? childByName(menuRoot, "worldButton") : nullptr;
+            void *contNode = worldBtn ? childByName(worldBtn, "continue_node") : nullptr;
+            struct FakeContinueClickFn
+            {
+                void *vtable;
+                void *scene;
+                void *contNode;
+                void *contBtn;
+            } fakeFn{nullptr, g_mainMenuScene, contNode, sender};
+            int touchType = 2;
+            reinterpret_cast<void (*)(void *, void *, const int *)>(
+                g_base + OFF_MainMenuScene_onContinueClick)(&fakeFn, sender, &touchType);
+        }
+
         void onFakeLoginClick(int, void *)
         {
             loadPrefs();
@@ -589,6 +630,7 @@ namespace fakeonline
             g_fakeOnline = true;
             gameSetBool(PREF_KEY_FAKE_ONLINE, 1);
             skillSyncChar101Username(g_username);
+            settingsRefreshPotentialGate();
             skillApplyActiveCharStats();
 
             void *sideDialog = g_loggedOutSideDialog;
@@ -629,6 +671,28 @@ namespace fakeonline
                                          : "layouts/1080/mainmenu/world_text_offline.png");
                 reinterpret_cast<void (*)(void *, void *, int)>(
                     g_base + OFF_ImageView_loadTexture)(worldText, tex.get(), 0);
+            }
+            if (void *contNode = childByName(worldBtn, "continue_node"))
+            {
+                const char *savedMap = getSavedWorldMapId();
+                const bool showCont = online && savedMap && savedMap[0] != 0;
+                setNodeVisible(contNode, showCont ? 1 : 0);
+                if (showCont)
+                {
+                    if (void *text = childByName(contNode, "text"))
+                    {
+                        LocalizedGameStr contText = gameLocalize("Continue");
+                        reinterpret_cast<void (*)(void *, void *)>(
+                            g_base + OFF_LabelSetString)(text, &contText.gs);
+                        uint8_t outlineColor[4] = {0x44, 0x44, 0x4B, 0xFF};
+                        reinterpret_cast<void (*)(void *, const uint8_t *, int)>(
+                            g_base + OFF_LabelSetColor)(text, outlineColor, 2);
+                    }
+                    if (void *btn = childByName(contNode, "button"))
+                    {
+                        bindClick(btn, 0, onContinueBadgeClick);
+                    }
+                }
             }
         }
 

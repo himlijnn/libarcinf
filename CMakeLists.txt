@@ -15,14 +15,16 @@ add_library(arcinf SHARED
     src/video.cpp
     src/autoplay.cpp
     src/security.cpp
-    src/potential.cpp
     src/audio.cpp
     src/nextstage.cpp
-    src/fakeonline/core.cpp
-    src/fakeonline/ui.cpp
-    src/fakeonline/profile.cpp
-    src/fakeonline/result.cpp
-    src/fakeonline/course.cpp
+    src/online/core.cpp
+    src/online/ui.cpp
+    src/online/profile.cpp
+    src/online/result.cpp
+    src/online/course.cpp
+    src/online/world.cpp
+    src/online/potential.cpp
+    src/online/skill.cpp
 )
 
 target_include_directories(arcinf PRIVATE src)
