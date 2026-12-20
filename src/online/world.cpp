@@ -218,7 +218,7 @@ namespace fakeonline
         void buildWorldMapMeJson(std::string &out)
         {
             ensureWorldMapIdLoaded();
-            const char *curMap = (g_activeWorldMapId[0] != 0) ? g_activeWorldMapId : "chapter_1_scenery";
+            const char *curMap = g_activeWorldMapId;
             out.reserve(sizeof(kWorldMapsJson) + 256);
             const int64_t nowMs = getFakeNowEpochMs();
             const int64_t lockedTs = getFakeWorldLockedEndTs();
