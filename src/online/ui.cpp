@@ -112,7 +112,7 @@ namespace fakeonline
                 gameSetString(PREF_KEY_OFFLINE_USERNAME, g_username);
                 gameSetBool(PREF_KEY_FAKE_ONLINE, 1);
                 skillSyncChar101Username(g_username);
-                settingsRefreshPotentialGate();
+                potentialRefreshGate();
                 skillApplyActiveCharStats();
                 refreshFakeOnlineUi();
             }
@@ -234,7 +234,7 @@ namespace fakeonline
                 resetFakeWorldRuntimeState();
                 resetFakeCourseRuntimeState();
                 skillSyncChar101Username("");
-                settingsRefreshPotentialGate();
+                potentialRefreshGate();
                 skillApplyActiveCharStats();
                 g_inFakeLogout = true;
             }
@@ -291,7 +291,7 @@ namespace fakeonline
                 gameSetBool(PREF_KEY_PROFILE_SHOW_PTT, 1);
                 gameSetInt(PREF_KEY_COURSE_BYPASS_TICKET, FAKE_INITIAL_BYPASS_TICKET);
                 gameSetInt(PREF_KEY_MEMORIES, FAKE_INITIAL_MEMORIES);
-                settingsRefreshPotentialGate();
+                potentialRefreshGate();
                 resetFakeUserStamina();
                 gameSetString(PREF_KEY_NEXT_FRAG_STAM_TS, "");
                 gameSetInt(PREF_KEY_BEYOND_BOOST_GAUGE, 0);
@@ -630,7 +630,7 @@ namespace fakeonline
             g_fakeOnline = true;
             gameSetBool(PREF_KEY_FAKE_ONLINE, 1);
             skillSyncChar101Username(g_username);
-            settingsRefreshPotentialGate();
+            potentialRefreshGate();
             skillApplyActiveCharStats();
 
             void *sideDialog = g_loggedOutSideDialog;

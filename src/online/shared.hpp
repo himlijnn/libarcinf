@@ -18,6 +18,7 @@ namespace fakeonline
     inline constexpr char PREF_KEY_OFFLINE_AVATAR[] = "fakeCharAvatar";
     inline constexpr char PREF_KEY_PROFILE_VISIBILITY[] = "fakeProfileVisibility";
     inline constexpr char PREF_KEY_PROFILE_SHOW_PTT[] = "fakeProfilePotential";
+    inline constexpr char PREF_KEY_SHOWPOTENTIAL[] = "fakePotential";
 
     // 体力与资源 (stamina / ticket / beyond_boost_gauge)
     inline constexpr char PREF_KEY_COURSE_BYPASS_TICKET[] = "fakeTicket";
@@ -259,6 +260,7 @@ void potentialSetShownPtt(int ptt);
 double potentialGetPlayRating(const char *songId, int difficulty, int score, int clearType);
 bool potentialGetSongBestScore(const char *songId, int difficulty, SongBestScore &out);
 void potentialOnToggled(int on);
+void potentialRefreshGate(void);
 
 bool fakeOnlineIsOnlineMode(void);
 bool fakeOnlineIsInCourseMode(void);

@@ -91,6 +91,7 @@ namespace
 
 void fakeOnlineInstallSkillHooks(void)
 {
+#if enableFakeOnlineHook
     static bool s_installed = false;
     if (s_installed)
         return;
@@ -104,6 +105,7 @@ void fakeOnlineInstallSkillHooks(void)
     g_aiChanInit = installTrampoline(
         g_base + OFF_AiChan_init,
         reinterpret_cast<void *>(&onAiChanInit));
+#endif
 }
 
 void fakeOnlineRefreshInsightRenderPatch(void)

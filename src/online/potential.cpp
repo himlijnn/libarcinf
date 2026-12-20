@@ -400,13 +400,77 @@ int potentialCountBeyondScores(void)
 
 // 开关 + 面板接管
 
-// 潜伏开关：读档 + 判断是否启用（getPrefs 是懒加载，必须先调）
+static int g_showPotential = 1;
+static bool g_showPotentialLoaded = false;
+
+static void loadShowPotentialPref(void)
+{
+    if (g_showPotentialLoaded)
+        return;
+    g_showPotentialLoaded = true;
+    g_showPotential = gameGetBool(fakeonline::PREF_KEY_SHOWPOTENTIAL, 1);
+}
+
+static void saveShowPotentialPref(void)
+{
+    gameSetBool(fakeonline::PREF_KEY_SHOWPOTENTIAL, g_showPotential);
+}
+
+static int onShowPotentialGet(void *callable)
+{
+    (void)callable;
+    loadShowPotentialPref();
+    return g_showPotential ? 1 : 0;
+}
+
+static int onShowPotentialTap(void *callable)
+{
+    (void)callable;
+    g_showPotential = g_showPotential ? 0 : 1;
+    saveShowPotentialPref();
+    potentialOnToggled(g_showPotential);
+    return g_showPotential ? 1 : 0;
+}
+
+static bool isPttAvailabilityGate(uint32_t word, uintptr_t site, uintptr_t offlineBlock)
+{
+    constexpr uint32_t kTbzW0Bit0 = 0x36000000;
+    constexpr uint32_t kMask = 0xFF00001F;
+    if ((word & kMask) != kTbzW0Bit0)
+        return false;
+    if (((word >> 19) & 0x3F) != 0)
+        return false;
+    int64_t imm = static_cast<int64_t>((word >> 5) & 0x3FFF);
+    if (imm & 0x2000)
+        imm -= 0x4000;
+    return site + static_cast<uintptr_t>(imm * 4) == offlineBlock;
+}
+
+static uint32_t g_pttOrigByteWord = 0;
+static uint32_t g_pttOrigVirtWord = 0;
+static bool g_pttGateCaptured = false;
+
+void potentialRefreshGate(void)
+{
+#if enableFakeOnlineHook
+    if (!g_pttGateCaptured)
+        return;
+    constexpr uint32_t kNop = 0xD503201F;
+    const bool online = fakeOnlineIsOnlineMode();
+    if (g_pttOrigByteWord)
+        patchWord(g_base + OFF_SET_PTT_TBZ_BYTE, online ? kNop : g_pttOrigByteWord);
+    if (g_pttOrigVirtWord)
+        patchWord(g_base + OFF_SET_PTT_TBZ_VIRT, online ? kNop : g_pttOrigVirtWord);
+#endif
+}
+
+// 潜伏开关：读档 + 判断是否启用
 static bool showPotentialOn(void)
 {
     if (!fakeOnlineIsOnlineMode())
         return false;
-    getPrefs::ShowPotential();
-    return settingsIsShowPotential() != 0;
+    loadShowPotentialPref();
+    return g_showPotential != 0;
 }
 
 typedef uintptr_t (*PFN_Panel)(void *self);
@@ -941,9 +1005,25 @@ static void onNativeShowRatingChange(void *self, int delta)
 
 void installPotentialHook()
 {
+#if enableFakeOnlineHook
+    const uintptr_t byteSite = g_base + OFF_SET_PTT_TBZ_BYTE;
+    const uint32_t byteWord = readWord(byteSite);
+    if (isPttAvailabilityGate(byteWord, byteSite, g_base + OFF_SET_PTT_OFFLINE))
+        g_pttOrigByteWord = byteWord;
+
+    const uintptr_t virtSite = g_base + OFF_SET_PTT_TBZ_VIRT;
+    const uint32_t virtWord = readWord(virtSite);
+    if (isPttAvailabilityGate(virtWord, virtSite, g_base + OFF_SET_PTT_OFFLINE))
+        g_pttOrigVirtWord = virtWord;
+
+    g_pttGateCaptured = true;
+    (void)replaceFunction(g_base + OFF_SET_PTT_GET, (void *)&onShowPotentialGet);
+    (void)replaceFunction(g_base + OFF_SET_PTT_TAP, (void *)&onShowPotentialTap);
+
     g_panel = installTrampoline(g_base + OFF_RatingPanel, (void *)&onPanel);
     g_offlineResult = installTrampoline(g_base + OFF_OfflineResult, (void *)&onOfflineResult);
     g_topBarInit = installTrampoline(g_base + OFF_TopBarInit, (void *)&onTopBarInit);
     g_nativeShowRatingChange = installTrampoline(
         g_base + OFF_TopBar_showRatingChange, (void *)&onNativeShowRatingChange);
+#endif
 }

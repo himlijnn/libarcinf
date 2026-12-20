@@ -138,7 +138,7 @@ namespace fakeonline
             gameSetBool(PREF_KEY_FAKE_ONLINE, 0);
         }
         skillSyncChar101Username(g_fakeOnline ? g_username : "");
-        settingsRefreshPotentialGate();
+        potentialRefreshGate();
     }
 
     bool isFakeOnline()
@@ -1020,7 +1020,11 @@ bool fakeOnlineIsOnlineMode(void)
 
 bool fakeOnlineGetMayaSkillFlag(void)
 {
+#if enableFakeOnlineHook
     return fakeonline::getFakeMayaSkillFlag();
+#else
+    return false;
+#endif
 }
 
 void fakeOnlineLoadPresets(int out3[3])
