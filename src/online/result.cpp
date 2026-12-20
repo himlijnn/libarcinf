@@ -11,10 +11,13 @@ namespace fakeonline
     namespace
     {
         Trampoline g_resultSceneInit;
+        Trampoline g_worldResultSceneInit;
+        Trampoline g_beyondResultSceneInit;
         Trampoline g_onlineManagerFetchScores;
         Trampoline g_rankingLayerSetSong;
         Trampoline g_rankingLayerOnTabClicked;
         Trampoline g_gameResultCreate;
+        Trampoline g_resultSceneSyncClicks[7];
         void *g_lastGameResult = nullptr;
         bool g_inFakeFetchScores = false;
 
@@ -41,6 +44,79 @@ namespace fakeonline
                 }
             }
             return gr;
+        }
+
+        void showFakeSendingOnScene(void *scene)
+        {
+            if (!scene)
+                return;
+            void *sendingNode = reinterpret_cast<void *(*)()>(g_base + OFF_SendingNode_create)();
+            if (!sendingNode)
+                return;
+            gameVcall<void (*)(void *, int)>(sendingNode, OFF_VT_SET_CASCADE_OPACITY, 1);
+
+            struct Size2
+            {
+                float w;
+                float h;
+            } vis{1280.0f, 720.0f};
+            callGetVisibleSize(&vis, reinterpret_cast<void *>(g_base + OFF_GetVisibleSize));
+            struct Vec2
+            {
+                float x;
+                float y;
+            } pos{vis.w - 120.0f, 60.0f};
+            gameVcall<void (*)(void *, const Vec2 *)>(sendingNode, OFF_VT_SET_POSITION, &pos);
+            gameVcall<void (*)(void *, int)>(sendingNode, OFF_VT_SET_OPACITY, 0);
+
+            if (void *icon = reinterpret_cast<void *(*)(float)>(g_base + OFF_SendingIcon_create)(0.5f))
+                gameVcall<void (*)(void *, void *)>(sendingNode, OFF_VT_ADD_CHILD, icon);
+
+            void *const *gmSlot = *reinterpret_cast<void *const *const *>(g_base + OFF_GameManager_ptr);
+            void *gm = gmSlot ? *gmSlot : nullptr;
+            void *fontMgr = gm ? *reinterpret_cast<void *const *>(static_cast<const char *>(gm) + 0x18) : nullptr;
+            if (fontMgr)
+            {
+                LocalizedGameStr sendingText = gameLocalize("Sending...");
+                const char *txt = gameStrText(&sendingText.gs);
+                if (void *label = reinterpret_cast<void *(*)(void *, const char *, int, int, int, int)>(
+                        g_base + OFF_FontManager_createLabel)(fontMgr, txt ? txt : "Sending...", 18, 3, 0, 1))
+                {
+                    Vec2 labelPos{-80.0f, -10.0f};
+                    gameVcall<void (*)(void *, const Vec2 *)>(label, OFF_VT_SET_POSITION, &labelPos);
+                    gameVcall<void (*)(void *, void *)>(sendingNode, OFF_VT_ADD_CHILD, label);
+                }
+            }
+
+            gameVcall<void (*)(void *, void *, int)>(scene, OFF_VT_ADD_CHILD_Z, sendingNode, 0x7FFFFFFF);
+
+            void *fadeIn = reinterpret_cast<void *(*)(float)>(g_base + OFF_MakeFadeIn)(0.7f);
+            void *delay = reinterpret_cast<void *(*)(float)>(g_base + OFF_MakeDelayTime)(
+                0.7f + gameRandomTruncNormal(FAKE_SENDING_DELAY_MU, FAKE_SENDING_DELAY_SIGMA, FAKE_SENDING_DELAY_HALF_RANGE));
+            void *fadeOut = reinterpret_cast<void *(*)(float)>(g_base + OFF_MakeFadeOut)(0.7f);
+            void *removeSelf = reinterpret_cast<void *(*)(int)>(g_base + OFF_MakeRemoveSelf)(1);
+            void *seq = reinterpret_cast<void *(*)(void *, ...)>(g_base + OFF_SequenceCreate)(
+                fadeIn, delay, fadeOut, removeSelf, nullptr);
+            if (seq)
+                gameVcall<void (*)(void *, void *)>(sendingNode, OFF_VT_RUN_ACTION, seq);
+        }
+
+        template <Trampoline &Cave>
+        bool onExtraResultSceneInit(void *self)
+        {
+            if (isFakeOnline())
+            {
+                skillApplyActiveCharStats();
+                refreshPreferredSongIfActive();
+            }
+            void *prevScene = g_lastResultScene;
+            g_lastResultScene = self;
+            bool ok = reinterpret_cast<bool (*)(void *)>(Cave.cave)(self);
+            if (!ok)
+                g_lastResultScene = prevScene;
+            if (ok && isFakeOnline() && !securityIsNotSaved())
+                showFakeSendingOnScene(self);
+            return ok;
         }
 
         bool onResultSceneInit(void *self)
@@ -209,6 +285,21 @@ namespace fakeonline
             void *btnLabel = reinterpret_cast<void *>(static_cast<uintptr_t>(f->pad));
             runFakeSyncOnScene(g_lastResultScene, btn, btnLabel);
         }
+
+        template <size_t Index>
+        void onNativeResultSyncClick(void *fnObj, void *btnRef, void *btnLabelRef)
+        {
+            if (isFakeOnline() && fnObj)
+            {
+                void *scene = *reinterpret_cast<void *const *>(static_cast<const char *>(fnObj) + 0x08);
+                void *btn = btnRef ? *reinterpret_cast<void *const *>(btnRef) : nullptr;
+                void *btnLabel = btnLabelRef ? *reinterpret_cast<void *const *>(btnLabelRef) : nullptr;
+                runFakeSyncOnScene(scene, btn, btnLabel);
+                return;
+            }
+            reinterpret_cast<void (*)(void *, void *, void *)>(
+                g_resultSceneSyncClicks[Index].cave)(fnObj, btnRef, btnLabelRef);
+        }
     } // namespace
 
     const void *getLastGameResult()
@@ -274,6 +365,12 @@ namespace fakeonline
         g_resultSceneInit = installTrampoline(
             g_base + OFF_ResultScene_init,
             reinterpret_cast<void *>(&onResultSceneInit));
+        g_worldResultSceneInit = installTrampoline(
+            g_base + OFF_WorldResultScene_init,
+            reinterpret_cast<void *>(&onExtraResultSceneInit<g_worldResultSceneInit>));
+        g_beyondResultSceneInit = installTrampoline(
+            g_base + OFF_BeyondResultScene_init,
+            reinterpret_cast<void *>(&onExtraResultSceneInit<g_beyondResultSceneInit>));
         g_onlineManagerFetchScores = installTrampoline(
             g_base + OFF_OnlineManager_fetchScores,
             reinterpret_cast<void *>(&onOnlineManagerFetchScores));
@@ -283,6 +380,30 @@ namespace fakeonline
         g_rankingLayerOnTabClicked = installTrampoline(
             g_base + OFF_RankingLayer_onTabClicked,
             reinterpret_cast<void *>(&onRankingLayerOnTabClicked));
+        static constexpr uintptr_t kResultSyncClickOffsets[7] = {
+            OFF_ResultScene_syncClick,
+            OFF_ResultScene_syncClick2,
+            OFF_ResultScene_syncClick3,
+            OFF_ResultScene_syncClick4,
+            OFF_ResultScene_syncClick5,
+            OFF_ResultScene_syncClick6,
+            OFF_WorldResultScene_syncClick,
+        };
+        static void (*const kResultSyncHandlers[7])(void *, void *, void *) = {
+            &onNativeResultSyncClick<0>,
+            &onNativeResultSyncClick<1>,
+            &onNativeResultSyncClick<2>,
+            &onNativeResultSyncClick<3>,
+            &onNativeResultSyncClick<4>,
+            &onNativeResultSyncClick<5>,
+            &onNativeResultSyncClick<6>,
+        };
+        for (size_t i = 0; i < 7; ++i)
+        {
+            g_resultSceneSyncClicks[i] = installTrampoline(
+                g_base + kResultSyncClickOffsets[i],
+                reinterpret_cast<void *>(kResultSyncHandlers[i]));
+        }
     }
 
     namespace anomaly

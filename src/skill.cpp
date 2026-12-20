@@ -875,9 +875,6 @@ void installSkillHook()
     (void)installTrampoline(g_base + OFF_CharacterSelect_borderCheck2, (void *)&onBorderCheck2);
     g_charSelectLoadPresets = installTrampoline(g_base + OFF_CharacterSelect_loadPresets, (void *)&onCharSelectLoadPresets);
     g_charSelectLoadPresets_cave = reinterpret_cast<uintptr_t>(g_charSelectLoadPresets.cave);
-    // 经验条满格判定改为静态：level == 20 || level == 30 均满条（orr w9, w10, w11）
-    patchWord(g_base + OFF_ExpBar_fullCheck_World, 0x2A0B0149);
-    patchWord(g_base + OFF_ExpBar_fullCheck_CharUI, 0x2A0B0149);
     fakeOnlineInstallSkillHooks();
     g_charSelectLoadPresets_done = g_base + OFF_CharacterSelect_loadPresetsDone;
     g_charSelectPresetCheck_done = g_base + OFF_CharacterSelect_presetCheckDone;

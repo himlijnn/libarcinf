@@ -131,6 +131,18 @@
 #define OFF_Anomaly_FractureRay_update 0x00E84140
 #define OFF_ResultScene_init 0x010D4188
 #define OFF_ResultScene_showSending 0x00EC5E10
+#define OFF_SendingNode_create 0x01288E0C
+#define OFF_SendingIcon_create 0x00A94E30
+#define OFF_FontManager_createLabel 0x010905C8
+#define OFF_WorldResultScene_init 0x01592C08
+#define OFF_BeyondResultScene_init 0x00D75808
+#define OFF_ResultScene_syncClick 0x013BDDC0
+#define OFF_ResultScene_syncClick2 0x00F27E44
+#define OFF_ResultScene_syncClick3 0x00C972D0
+#define OFF_ResultScene_syncClick4 0x014E2B44
+#define OFF_ResultScene_syncClick5 0x01455FD0
+#define OFF_ResultScene_syncClick6 0x007F7400
+#define OFF_WorldResultScene_syncClick 0x0156AE24
 #define OFF_MainMenuScene_onWorldClick 0x010ABEF8
 #define OFF_MainMenuScene_onContinueClick 0x00FC4894
 #define OFF_MainMenuScene_continueCb 0x008D870C
@@ -159,8 +171,6 @@
 #define OFF_RenderCharUI_insightOnlineCheck1 0x018090F8
 #define OFF_RenderCharUI_insightSyncCheck 0x0180911C
 #define OFF_RenderCharUI_insightOnlineCheck2 0x01809128
-#define OFF_ExpBar_fullCheck_World 0x011BC080
-#define OFF_ExpBar_fullCheck_CharUI 0x01808464
 #define OFF_User_getMemories 0x015B6F48
 #define OFF_ResultsCourseScene_init 0x01205250
 #define OFF_ResultsCourseScene_skipNullBtn 0x01205CCC

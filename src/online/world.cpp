@@ -719,29 +719,33 @@ namespace fakeonline
                     }
                     snprintf(playParamsJson + pos, sizeof(playParamsJson) - static_cast<size_t>(pos), "]}");
                 }
-                else if (std::strcmp(stats.skill_id, "skill_intruder") == 0)
+                else
                 {
                     const int insightState = gameGetInt(PREF_KEY_INSIGHT_STATE, 0);
-                    if (insightState == 3 || insightState == 5)
+                    const bool insightEnabled = (insightState == 3 || insightState == 5);
+                    if (insightEnabled)
                     {
-                        g_lastInvasionFlag = 1;
-                        snprintf(playParamsJson, sizeof(playParamsJson), "{\"invasion_start\":true}");
-                    }
-                }
-                else if (std::strcmp(stats.skill_id, "skill_insight_konzetsu") != 0)
-                {
-                    static std::mt19937 s_invRng(static_cast<uint32_t>(getFakeNowEpochMs() ^ 0x5A5A5A5A));
-                    std::uniform_int_distribution<int> roll(0, 99);
-                    const int r = roll(s_invRng);
-                    if (r < 15)
-                    {
-                        g_lastInvasionFlag = 1;
-                        snprintf(playParamsJson, sizeof(playParamsJson), "{\"invasion_start\":true}");
-                    }
-                    else if (r < 30)
-                    {
-                        g_lastInvasionFlag = 2;
-                        snprintf(playParamsJson, sizeof(playParamsJson), "{\"invasion_hard\":true}");
+                        if (std::strcmp(stats.skill_id, "skill_intruder") == 0)
+                        {
+                            g_lastInvasionFlag = 1;
+                            snprintf(playParamsJson, sizeof(playParamsJson), "{\"invasion_start\":true}");
+                        }
+                        else if (std::strcmp(stats.skill_id, "skill_insight_konzetsu") != 0)
+                        {
+                            static std::mt19937 s_invRng(static_cast<uint32_t>(getFakeNowEpochMs() ^ 0x5A5A5A5A));
+                            std::uniform_int_distribution<int> roll(0, 99);
+                            const int r = roll(s_invRng);
+                            if (r < 15)
+                            {
+                                g_lastInvasionFlag = 1;
+                                snprintf(playParamsJson, sizeof(playParamsJson), "{\"invasion_start\":true}");
+                            }
+                            else if (r < 30)
+                            {
+                                g_lastInvasionFlag = 2;
+                                snprintf(playParamsJson, sizeof(playParamsJson), "{\"invasion_hard\":true}");
+                            }
+                        }
                     }
                 }
 
