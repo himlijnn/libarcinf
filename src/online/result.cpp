@@ -65,7 +65,7 @@ namespace fakeonline
             {
                 float x;
                 float y;
-            } pos{vis.w - 120.0f, 60.0f};
+            } pos{vis.w - 50.0f, 60.0f};
             gameVcall<void (*)(void *, const Vec2 *)>(sendingNode, OFF_VT_SET_POSITION, &pos);
             gameVcall<void (*)(void *, int)>(sendingNode, OFF_VT_SET_OPACITY, 0);
 
