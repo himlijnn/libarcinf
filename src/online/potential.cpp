@@ -130,44 +130,61 @@ namespace
     }
 }
 
-// 查定数（10 倍值）；0 = 难度不存在。表按 songId 升序，二分查找
+// 查定数（10 倍值）；0 = 难度不存在（首次调用时建 2048 槽 FNV-1a 静态索引表，O(1) 查找且不依赖表顺序）
 static int lookupConstantX10(const char *songId, int difficulty)
 {
     if (!songId || difficulty < 0 || difficulty >= kMaxDifficulty)
         return 0;
 
-    int lo = 0;
-    int hi = kSongConstantCount - 1;
-    while (lo <= hi)
+    static constexpr uint32_t kHashSize = 2048; // > 2 * kSongConstantCount，2 的幂
+    static constexpr uint32_t kHashMask = kHashSize - 1;
+    static int16_t s_table[kHashSize];
+    static bool s_inited = false;
+
+    auto fnv1a = [](const char *s) -> uint32_t {
+        uint32_t h = 2166136261u;
+        for (const unsigned char *p = reinterpret_cast<const unsigned char *>(s); *p; ++p)
+            h = (h ^ *p) * 16777619u;
+        return h;
+    };
+
+    if (!s_inited)
     {
-        const int mid = lo + (hi - lo) / 2;
-        const SongConstant &e = kSongConstants[mid];
-        const int cmp = strcmp(e.songId, songId);
-        if (cmp < 0)
+        for (uint32_t i = 0; i < kHashSize; ++i)
+            s_table[i] = -1;
+        for (int i = 0; i < kSongConstantCount; ++i)
         {
-            lo = mid + 1;
-            continue;
+            uint32_t slot = fnv1a(kSongConstants[i].songId) & kHashMask;
+            while (s_table[slot] != -1)
+                slot = (slot + 1) & kHashMask;
+            s_table[slot] = static_cast<int16_t>(i);
         }
-        if (cmp > 0)
+        s_inited = true;
+    }
+
+    uint32_t slot = fnv1a(songId) & kHashMask;
+    while (s_table[slot] != -1)
+    {
+        const SongConstant &e = kSongConstants[s_table[slot]];
+        if (strcmp(e.songId, songId) == 0)
         {
-            hi = mid - 1;
-            continue;
+            switch (difficulty)
+            {
+            case 0:
+                return e.pst;
+            case 1:
+                return e.prs;
+            case 2:
+                return e.ftr;
+            case 3:
+                return e.byd;
+            case 4:
+                return e.etr;
+            default:
+                return 0;
+            }
         }
-        switch (difficulty)
-        {
-        case 0:
-            return e.pst;
-        case 1:
-            return e.prs;
-        case 2:
-            return e.ftr;
-        case 3:
-            return e.byd;
-        case 4:
-            return e.etr;
-        default:
-            return 0;
-        }
+        slot = (slot + 1) & kHashMask;
     }
     return 0;
 }
