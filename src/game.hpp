@@ -10,6 +10,7 @@
 #include <random>
 
 #include "offset.hpp"
+#include "rtti.hpp"
 
 extern uintptr_t g_base;
 
@@ -95,44 +96,53 @@ inline LocalizedGameStr gameLocalize(const char *key)
     return reinterpret_cast<LocalizedGameStr (*)(const char *)>(g_base + OFF_Localize)(key);
 }
 
-// UserDefault：内部转成 SharedPreferences，this 参数游戏自己不用，传 nullptr 安全。
+// UserDefault：通过 RTTI 虚表槽位解析，内部转成 SharedPreferences，this 传 nullptr 安全。
+
+inline uintptr_t gameUserDefaultMethod(size_t slotByteOff)
+{
+    return rtti::vmethod("N7cocos2d11UserDefaultE", slotByteOff);
+}
 
 inline int gameGetBool(const char *key, int def)
 {
-    typedef int (*PFN)(void *, const char *, int);
-    return reinterpret_cast<PFN>(g_base + OFF_UserDefaultGetBool)(nullptr, key, def) ? 1 : 0;
+    static auto fn = reinterpret_cast<int (*)(void *, const char *, int)>(gameUserDefaultMethod(0x0));
+    return (fn && fn(nullptr, key, def)) ? 1 : 0;
 }
 
 inline void gameSetBool(const char *key, int value)
 {
-    typedef void (*PFN)(void *, const char *, int);
-    reinterpret_cast<PFN>(g_base + OFF_UserDefaultSetBool)(nullptr, key, value ? 1 : 0);
+    static auto fn = reinterpret_cast<void (*)(void *, const char *, int)>(gameUserDefaultMethod(0x30));
+    if (fn)
+        fn(nullptr, key, value ? 1 : 0);
 }
 
 inline int gameGetInt(const char *key, int def)
 {
-    typedef int (*PFN)(void *, const char *, int);
-    return reinterpret_cast<PFN>(g_base + OFF_UserDefaultGetInt)(nullptr, key, def);
+    static auto fn = reinterpret_cast<int (*)(void *, const char *, int)>(gameUserDefaultMethod(0x8));
+    return fn ? fn(nullptr, key, def) : def;
 }
 
 inline void gameSetInt(const char *key, int value)
 {
-    typedef void (*PFN)(void *, const char *, int);
-    reinterpret_cast<PFN>(g_base + OFF_UserDefaultSetInt)(nullptr, key, value);
+    static auto fn = reinterpret_cast<void (*)(void *, const char *, int)>(gameUserDefaultMethod(0x38));
+    if (fn)
+        fn(nullptr, key, value);
 }
 
 // 读字符串；返回值复制进 out，调用方不持有游戏侧内存。
 inline void gameGetString(const char *key, const char *def, char *out, size_t outSize)
 {
-    typedef GameStr (*PFN)(void *, const char *, GameStr *);
+    static auto fn = reinterpret_cast<GameStr (*)(void *, const char *, GameStr *)>(
+        gameUserDefaultMethod(0x20));
 
     if (!out || outSize == 0)
         return;
     out[0] = 0;
+    if (!fn)
+        return;
 
     ScopedGameStr defStr(def);
-    GameStr value = reinterpret_cast<PFN>(g_base + OFF_UserDefaultGetString)(
-        nullptr, key, defStr.get());
+    GameStr value = fn(nullptr, key, defStr.get());
 
     // 拷贝到调用方缓冲；游戏返回的串可能是长串（堆上），必须还给游戏释放。
     const char *text = gameStrText(&value);
@@ -152,9 +162,21 @@ inline void gameGetString(const char *key, const char *def, char *out, size_t ou
 
 inline void gameSetString(const char *key, const char *value)
 {
-    typedef void (*PFN)(void *, const char *, GameStr *);
+    static auto fn = reinterpret_cast<void (*)(void *, const char *, GameStr *)>(
+        gameUserDefaultMethod(0x50));
+    if (!fn)
+        return;
     ScopedGameStr str(value);
-    reinterpret_cast<PFN>(g_base + OFF_UserDefaultSetString)(nullptr, key, str.get());
+    fn(nullptr, key, str.get());
+}
+
+// 从 IsAnyDialogOpen 首两条指令 `adrp + ldr` 解码全局 GameManager* GOT 槽位地址。
+inline uintptr_t gameManagerGotAddr()
+{
+    static uintptr_t addr = 0;
+    if (!addr && g_base)
+        addr = arm64::decodeAdrpLdr64(g_base + OFF_IsAnyDialogOpen);
+    return addr;
 }
 
 // 节点首字段是 vtable 指针，所有方法都按**字节偏移**取槽（不要写成 vtable[下标]）。
@@ -265,13 +287,14 @@ struct BlendFunc
 
 inline void *gameOpNew(size_t sz)
 {
-    return reinterpret_cast<void *(*)(size_t)>(g_base + OFF_OperatorNew)(sz);
+    static auto fn = reinterpret_cast<void *(*)(size_t)>(dlsym(RTLD_DEFAULT, "_Znwm"));
+    return fn ? fn(sz) : nullptr;
 }
 
 inline void gameOpDelete(void *p)
 {
     if (p)
-        reinterpret_cast<void (*)(void *)>(g_base + OFF_OperatorDelete)(p);
+        gameOperatorDelete(p);
 }
 
 __attribute__((naked)) static void callGetVisibleSizeWithDirector(

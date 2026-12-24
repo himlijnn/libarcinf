@@ -1,11 +1,4 @@
-// 设置界面接管 + 离线存档读写处。
-//   1. "Stamina Notification" 行 → Auto Mode 开关（键 autoPlay）。
-//      强行走"在线/可用"分支（NOP 掉两道门），
-//      并把取值 / 点击两个 lambda 整段替换成不碰游戏状态的实现。
-//   2. "Invite Notification" 行由静态补丁从布局里摘掉（只跳它自己的 push_back）。
-//   3. 两处纯展示改写：About 页 Credits 里插入一段曲目信息、登录页隐掉注册/登录按钮。
-//
-// autoPlay 的值在游戏初始化角色时读取，参考 skill.cpp
+// 设置界面接管（Stamina Notification -> Auto Mode）、Credits 插入与登录页钩子
 
 #include <cstdint>
 #include <cstring>
@@ -233,13 +226,6 @@ static void installCreditsHook()
 }
 
 // 登录页移除 登录 / 注册按钮
-
-// 建页函数接收 CSB 路径并返回根节点。路径里含 "LoggedOutNetwork" 时按名字取子节点并隐藏，
-// 全部走节点自身 vtable：+528 = getChildByName，+336 = setVisible，+1368 = setEnabled。
-// 只 setEnabled(false) 会变成"禁用但还可见"（贴图变缺失贴图），所以必须 setVisible。
-//
-//  这些是字节偏移（游戏内即 ldr x8,[x8,#0x150]），
-//   不能写成 vtable[336]（那会取到 2688 字节处的别的虚函数）
 
 typedef void *(*PFN_CreateUiNode)(void *);
 

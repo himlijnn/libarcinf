@@ -420,7 +420,7 @@ static int onShowPotentialGet(void *callable)
 {
     (void)callable;
     loadShowPotentialPref();
-    return g_showPotential ? 1 : 0;
+    return g_showPotential ? 0 : 1;
 }
 
 static int onShowPotentialTap(void *callable)
@@ -429,7 +429,7 @@ static int onShowPotentialTap(void *callable)
     g_showPotential = g_showPotential ? 0 : 1;
     saveShowPotentialPref();
     potentialOnToggled(g_showPotential);
-    return g_showPotential ? 1 : 0;
+    return g_showPotential ? 0 : 1;
 }
 
 static bool isPttAvailabilityGate(uint32_t word, uintptr_t site, uintptr_t offlineBlock)

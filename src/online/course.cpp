@@ -1,4 +1,4 @@
-﻿// 段位挑战（Course Mode）：主菜单入口 / course/me / score/token/course / 通关本地持久化
+// 段位挑战（Course Mode）：主菜单入口 / course/me / score/token/course / 通关本地持久化
 
 #include "online/shared.hpp"
 #include "../shared.hpp"
@@ -706,40 +706,41 @@ namespace fakeonline
 
     void installCourseHooks()
     {
+        auto hookIf = [](uintptr_t addr, void *fn) -> Trampoline
+        {
+            return addr ? installTrampoline(addr, fn) : Trampoline{};
+        };
         uintptr_t courseBtnInvoke = *reinterpret_cast<const uintptr_t *>(
             g_base + OFF_MainMenuScene_courseBtnVtable + 0x30);
-        if (courseBtnInvoke)
-        {
-            g_mainMenuCourseBtnLambda = installTrampoline(
-                courseBtnInvoke,
-                reinterpret_cast<void *>(&onMainMenuCourseBtnLambda));
-        }
-        g_courseSelectInit = installTrampoline(
-            g_base + OFF_CourseSelectScene_init,
+        g_mainMenuCourseBtnLambda = hookIf(
+            courseBtnInvoke,
+            reinterpret_cast<void *>(&onMainMenuCourseBtnLambda));
+        g_courseSelectInit = hookIf(
+            rtti::vmethod("17CourseSelectScene", 0x4D8),
             reinterpret_cast<void *>(&onCourseSelectInit));
-        g_courseMeCb = installTrampoline(
-            g_base + OFF_OnlineManager_courseMeCb,
+        g_courseMeCb = hookIf(
+            rtti::stdFunc("13OnlineManager12fetchCourses", "HttpResponse"),
             reinterpret_cast<void *>(&onCourseMeCb));
-        g_startCourse = installTrampoline(
-            g_base + OFF_OnlineManager_startCourse,
+        g_startCourse = hookIf(
+            rtti::vmethod("13OnlineManager", 0x1B8),
             reinterpret_cast<void *>(&onStartCourse));
-        g_courseTokenCb = installTrampoline(
-            g_base + OFF_OnlineManager_courseTokenCb,
+        g_courseTokenCb = hookIf(
+            rtti::stdFunc("13OnlineManager16fetchCourseToken", "HttpResponse"),
             reinterpret_cast<void *>(&onCourseTokenCb));
         g_scoreSongCb = installTrampoline(
             g_base + OFF_OnlineManager_scoreSongCb,
             reinterpret_cast<void *>(&onScoreSongCb));
-        g_purchaseStaminaFragCb = installTrampoline(
-            g_base + OFF_OnlineManager_purchaseStaminaFragCb,
+        g_purchaseStaminaFragCb = hookIf(
+            rtti::stdFunc("13OnlineManager23convertFragmentsStamina", "HttpResponse"),
             reinterpret_cast<void *>(&onPurchaseStaminaFragCb));
-        g_purchaseStaminaCb = installTrampoline(
-            g_base + OFF_OnlineManager_purchaseStaminaCb,
+        g_purchaseStaminaCb = hookIf(
+            rtti::stdFunc("13OnlineManager15purchaseStamina", "HttpResponse"),
             reinterpret_cast<void *>(&onPurchaseStaminaCb));
-        g_resultsCourseInit = installTrampoline(
-            g_base + OFF_ResultsCourseScene_init,
+        g_resultsCourseInit = hookIf(
+            rtti::vmethod("21CourseGameResultScene", 0x4D8),
             reinterpret_cast<void *>(&onResultsCourseSceneInit));
-        g_resultsCourseSyncClick = installTrampoline(
-            g_base + OFF_ResultsCourseScene_syncClick,
+        g_resultsCourseSyncClick = hookIf(
+            rtti::stdFunc("21CourseGameResultScene4initEv", "6ButtonEPNS7_4TextE"),
             reinterpret_cast<void *>(&onResultsCourseSyncClick));
         patchWord(g_base + OFF_ResultsCourseScene_skipNullBtn, 0x14000019);
         patchWord(g_base + OFF_CourseSelect_skipDownloadCheck, 0x17FFFFF8);

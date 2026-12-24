@@ -1,8 +1,4 @@
-// 资源路径重定向：把歌曲资源指向 ASSETS_DIR
-// 1. 处理 songs/* 与 undyingmacula/*；其它路径交给原函数。
-//
-// 2. 处理 <DIR>/dl/hascome_video.mp4
-// 这里改成读 ASSETS_DIR + "songs/hascome/video.mp4"
+// 资源路径重定向：songs/*、undyingmacula/* 与 hascome_video.mp4 -> ASSETS_DIR
 
 #include <cstdint>
 #include <cstdio>
@@ -27,9 +23,7 @@ void (*g_buildPathFn)(const void *nameStr, void *outStr) = nullptr;
 
 namespace
 {
-    // FileUtils vtable 里 isFileExist 的槽偏移（槽里是 0x12EC728 转发 thunk，
-    // 内部再跳 +0x190 到实现 0x15F7664）。
-    const size_t kSlotIsFileExist = 0x110;
+    const size_t kSlotIsFileExist = 0x110; // FileUtils::isFileExist vtable 槽位
 
     // libc++ std::string：byte0 bit0 = 1 表示长串（size 在 +8，dataPtr 在 +16），
     // 否则 size = byte0 >> 1，数据紧随其后（SSO，最多 22 字节）。

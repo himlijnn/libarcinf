@@ -110,15 +110,27 @@ void fakeOnlineInstallSkillHooks(void)
 
 void fakeOnlineRefreshInsightRenderPatch(void)
 {
+    static uint32_t s_origCheck1 = 0;
+    static uint32_t s_origSyncCheck = 0;
+    static uint32_t s_origCheck2 = 0;
+    static bool s_captured = false;
+    if (!s_captured)
+    {
+        s_origCheck1 = readWord(g_base + OFF_RenderCharUI_insightOnlineCheck1);
+        s_origSyncCheck = readWord(g_base + OFF_RenderCharUI_insightSyncCheck);
+        s_origCheck2 = readWord(g_base + OFF_RenderCharUI_insightOnlineCheck2);
+        s_captured = true;
+    }
+
     static int s_insightOnlinePatched = -1;
     const int onlineNow = fakeOnlineIsOnlineMode() ? 1 : 0;
     if (onlineNow == s_insightOnlinePatched)
         return;
 
     s_insightOnlinePatched = onlineNow;
-    patchWord(g_base + OFF_RenderCharUI_insightOnlineCheck1, onlineNow ? 0x52800020u : 0x97E1BBD1u);
-    patchWord(g_base + OFF_RenderCharUI_insightSyncCheck, onlineNow ? 0x52800020u : 0x97DB5226u);
-    patchWord(g_base + OFF_RenderCharUI_insightOnlineCheck2, onlineNow ? 0x52800020u : 0x97E1BBC5u);
+    patchWord(g_base + OFF_RenderCharUI_insightOnlineCheck1, onlineNow ? 0x52800020u : s_origCheck1);
+    patchWord(g_base + OFF_RenderCharUI_insightSyncCheck, onlineNow ? 0x52800020u : s_origSyncCheck);
+    patchWord(g_base + OFF_RenderCharUI_insightOnlineCheck2, onlineNow ? 0x52800020u : s_origCheck2);
 }
 
 void fakeOnlineApplyCharSkillStats(
@@ -134,7 +146,7 @@ void fakeOnlineApplyCharSkillStats(
             *reinterpret_cast<int *>(obj + 0xE8) = 0;
         else if (cid == 71)
         {
-            *reinterpret_cast<int *>(obj + 0xE0) = 0;
+            *reinterpret_cast<int *>(obj + 0xE0) = 1;
             *reinterpret_cast<int *>(obj + 0xE4) = 0;
         }
         return;

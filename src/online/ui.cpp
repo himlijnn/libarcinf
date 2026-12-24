@@ -37,8 +37,7 @@ namespace fakeonline
         __attribute__((used)) uintptr_t g_songSelectSetup_onlineAddr __asm__("g_songSelectSetup_onlineAddr") = 0;
         __attribute__((used)) uintptr_t g_songSelectSetup_offlineAddr __asm__("g_songSelectSetup_offlineAddr") = 0;
 
-        // 0x011DCF74 是 `tbz w0, #0, 0x011DCFB0`（PC 相对分支），不能放进 trampoline cave；
-        // 用 replaceFunction 原地覆盖 0x011DCF74..0x011DCF80，手动分流到 online(+0x18) 或 offline(+0x44)。
+        // setupCaller + 0x08 为 PC 相对分支 `tbz w0, #0`，原地替换为跳板按在线状态分流到 +0x18 / +0x44。
         __attribute__((naked)) void onSongSelectSetupCaller()
         {
             asm volatile(
@@ -206,7 +205,8 @@ namespace fakeonline
                     *acctSlot = g_fakeAccount;
                     swappedAcct = true;
                 }
-                auto *got = *reinterpret_cast<void ***>(g_base + OFF_GameManager_ptr);
+                const uintptr_t gmGot = gameManagerGotAddr();
+                auto *got = gmGot ? *reinterpret_cast<void ***>(gmGot) : nullptr;
                 void *acctMgr = (got && *got) ? *reinterpret_cast<void **>(static_cast<char *>(*got) + 0x70) : nullptr;
                 if (acctMgr)
                 {
@@ -492,7 +492,8 @@ namespace fakeonline
         {
             if (isFakeOnline())
             {
-                auto *const *gmSlot = *reinterpret_cast<void *const *const *>(g_base + OFF_GameManager_ptr);
+                const uintptr_t gmGot = gameManagerGotAddr();
+                auto *const *gmSlot = gmGot ? *reinterpret_cast<void *const *const *>(gmGot) : nullptr;
                 void *gm = gmSlot ? *gmSlot : nullptr;
                 void *iapMgr = gm ? *reinterpret_cast<void *const *>(static_cast<const char *>(gm) + 0x38) : nullptr;
                 uint8_t *availPtr = iapMgr ? reinterpret_cast<uint8_t *>(static_cast<char *>(iapMgr) + 0x80) : nullptr;
@@ -558,9 +559,9 @@ namespace fakeonline
         {
             if (!self || !isFakeOnline())
                 return;
-            *reinterpret_cast<uint8_t *>(static_cast<char *>(self) + 0x579) = 1;
-            void *mpBox = *reinterpret_cast<void *const *>(static_cast<const char *>(self) + 0x4a8);
-            void *mpBtn = *reinterpret_cast<void *const *>(static_cast<const char *>(self) + 0x498);
+            *reinterpret_cast<uint8_t *>(static_cast<char *>(self) + 0x581) = 1;
+            void *mpBox = *reinterpret_cast<void *const *>(static_cast<const char *>(self) + 0x4b0);
+            void *mpBtn = *reinterpret_cast<void *const *>(static_cast<const char *>(self) + 0x4a0);
             if (mpBox)
             {
                 setNodeVisible(mpBox, 1);
@@ -801,17 +802,23 @@ namespace fakeonline
         g_mainMenuInit = installTrampoline(
             g_base + OFF_MainMenuScene_init,
             reinterpret_cast<void *>(&onMainMenuInit));
-        g_mainMenuEnter = installTrampoline(
-            g_base + OFF_MainMenuScene_onEnter,
-            reinterpret_cast<void *>(&onMainMenuEnter));
-        g_onlineManagerLogout = installTrampoline(
-            g_base + OFF_OnlineManager_logout,
-            reinterpret_cast<void *>(+[](void *self)
-                                     {
-                                         if (g_inFakeLogout)
-                                             return;
-                                         reinterpret_cast<void (*)(void *)>(g_onlineManagerLogout.cave)(self);
-                                     }));
+        if (uintptr_t mainEnter = rtti::vmethod("13MainMenuScene", 0x4D8))
+        {
+            g_mainMenuEnter = installTrampoline(
+                mainEnter,
+                reinterpret_cast<void *>(&onMainMenuEnter));
+        }
+        if (uintptr_t omLogout = rtti::vmethod("13OnlineManager", 0x70))
+        {
+            g_onlineManagerLogout = installTrampoline(
+                omLogout,
+                reinterpret_cast<void *>(+[](void *self)
+                                         {
+                                             if (g_inFakeLogout)
+                                                 return;
+                                             reinterpret_cast<void (*)(void *)>(g_onlineManagerLogout.cave)(self);
+                                         }));
+        }
 #endif
     }
 } // namespace fakeonline

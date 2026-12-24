@@ -72,7 +72,8 @@ namespace fakeonline
             if (void *icon = reinterpret_cast<void *(*)(float)>(g_base + OFF_SendingIcon_create)(0.5f))
                 gameVcall<void (*)(void *, void *)>(sendingNode, OFF_VT_ADD_CHILD, icon);
 
-            void *const *gmSlot = *reinterpret_cast<void *const *const *>(g_base + OFF_GameManager_ptr);
+            const uintptr_t gmGot = gameManagerGotAddr();
+            void *const *gmSlot = gmGot ? *reinterpret_cast<void *const *const *>(gmGot) : nullptr;
             void *gm = gmSlot ? *gmSlot : nullptr;
             void *fontMgr = gm ? *reinterpret_cast<void *const *>(static_cast<const char *>(gm) + 0x18) : nullptr;
             if (fontMgr)
@@ -359,20 +360,24 @@ namespace fakeonline
 
     void installResultHooks()
     {
+        auto hookIf = [](uintptr_t addr, void *fn) -> Trampoline
+        {
+            return addr ? installTrampoline(addr, fn) : Trampoline{};
+        };
         g_gameResultCreate = installTrampoline(
             g_base + OFF_GameResult_create,
             reinterpret_cast<void *>(&onGameResultCreate));
-        g_resultSceneInit = installTrampoline(
-            g_base + OFF_ResultScene_init,
+        g_resultSceneInit = hookIf(
+            rtti::vmethod("21NormalGameResultScene", 0x4D8),
             reinterpret_cast<void *>(&onResultSceneInit));
-        g_worldResultSceneInit = installTrampoline(
-            g_base + OFF_WorldResultScene_init,
+        g_worldResultSceneInit = hookIf(
+            rtti::vmethod("20WorldGameResultScene", 0x4D8),
             reinterpret_cast<void *>(&onExtraResultSceneInit<g_worldResultSceneInit>));
-        g_beyondResultSceneInit = installTrampoline(
-            g_base + OFF_BeyondResultScene_init,
+        g_beyondResultSceneInit = hookIf(
+            rtti::vmethod("21BeyondGameResultScene", 0x4D8),
             reinterpret_cast<void *>(&onExtraResultSceneInit<g_beyondResultSceneInit>));
-        g_onlineManagerFetchScores = installTrampoline(
-            g_base + OFF_OnlineManager_fetchScores,
+        g_onlineManagerFetchScores = hookIf(
+            rtti::vmethod("13OnlineManager", 0x60),
             reinterpret_cast<void *>(&onOnlineManagerFetchScores));
         g_rankingLayerSetSong = installTrampoline(
             g_base + OFF_RankingLayer_setSong,
@@ -380,14 +385,14 @@ namespace fakeonline
         g_rankingLayerOnTabClicked = installTrampoline(
             g_base + OFF_RankingLayer_onTabClicked,
             reinterpret_cast<void *>(&onRankingLayerOnTabClicked));
-        static constexpr uintptr_t kResultSyncClickOffsets[7] = {
-            OFF_ResultScene_syncClick,
-            OFF_ResultScene_syncClick2,
-            OFF_ResultScene_syncClick3,
-            OFF_ResultScene_syncClick4,
-            OFF_ResultScene_syncClick5,
-            OFF_ResultScene_syncClick6,
-            OFF_WorldResultScene_syncClick,
+        static constexpr const char *kResultSyncClasses[7] = {
+            "21NormalGameResultScene4initEv",
+            "23LinkPlayGameResultScene4initEv",
+            "31ParallelLinkPlayGameResultScene4initEv",
+            "23BreachedGameResultScene4initEv",
+            "20WorldGameResultScene4initEv",
+            "23ParallelGameResultScene4initEv",
+            "21BeyondGameResultScene4initEv",
         };
         static void (*const kResultSyncHandlers[7])(void *, void *, void *) = {
             &onNativeResultSyncClick<0>,
@@ -400,8 +405,8 @@ namespace fakeonline
         };
         for (size_t i = 0; i < 7; ++i)
         {
-            g_resultSceneSyncClicks[i] = installTrampoline(
-                g_base + kResultSyncClickOffsets[i],
+            g_resultSceneSyncClicks[i] = hookIf(
+                rtti::stdFunc(kResultSyncClasses[i], "6ButtonEPNS7_4TextE"),
                 reinterpret_cast<void *>(kResultSyncHandlers[i]));
         }
     }
@@ -445,9 +450,12 @@ namespace fakeonline
             g_tempestUpdate = installTrampoline(
                 g_base + OFF_Anomaly_Tempestissimo_update,
                 reinterpret_cast<void *>(&onTempestissimoUpdate));
-            g_singularityInit = installTrampoline(
-                g_base + OFF_Anomaly_Singularity_init,
-                reinterpret_cast<void *>(&onSingularityInit));
+            if (uintptr_t singInit = rtti::vmethod("32SpecialSceneSingularityChallenge", 0x4D8))
+            {
+                g_singularityInit = installTrampoline(
+                    singInit,
+                    reinterpret_cast<void *>(&onSingularityInit));
+            }
             g_grievousUpdate = installTrampoline(
                 g_base + OFF_Anomaly_GrievousLady_update,
                 reinterpret_cast<void *>(&onGrievousLadyUpdate));

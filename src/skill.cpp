@@ -1,36 +1,10 @@
-/*
- * 不要轻易重构 skill.cpp！可能会出现难以调试的错误
- */
-
-//
-// 7.3.0c 相对上一个版本 7.1.0c，角色卡 UI 对象内部节点指针整体 +0x20，角色对象没有变化
-//
-// ---- 角色对象 obj ---- *(int64_t *)(a1 + 0x310)
-//   +0x00C  int    char_id
-//   +0x0A8  int    类型 v5：0 = 普通，1 = 觉醒显示组，2 = 觉醒判定组?（maya 71 = 2）
-//   +0x0C0  int    等级（20 / 30）
-//   +0x0C9  u8     当前显示形态（0 = 未觉醒 / 1 = 觉醒）
-//   +0x0CA  u8     !toggle，觉醒图标状态（1 = awaken-icon-closed）
-//   +0x0D0  ptr    CharacterAbility（技能对象，觉醒切换后要重建）
-//   +0x118  u8     觉醒判定标志（AwakenCheck 0xBB1138 = ldr x8,[x0,#0x118] / cset ne）
-//                  注意游戏按 64 位读，我们只写最低字节（与旧版一致，实测可用）
-//   +0x120  u8     setupSkill 内部用的另一个标志位，与本模块无关，勿动
-//   +0x2D0  ptr    SpecialScene（Finale / Testify 异象，null 会崩渲染链）
-//
-// ---- 角色卡 UI 对象 a1 ----
-//                        7.1.0c   7.3.0c  含义
-//   +0x310                0x310    0x310   角色对象指针
-//   +0x3E0                0x3E0    0x3E0   glow 底图（glow-ez.png / glow-normal.png）
-//   lock-icon(sprite)     0x4D8 →  0x4F8   lock-icon
-//   锁定按钮附属          0x4E0 →  0x500   setVisible
-//   锁定按钮本体          0x4E8 →  0x508   setVisible + setEnabled
-//   awaken-icon(sprite) 0x4F0 →  0x510   awaken-icon-closed / awaken-icon
-//   觉醒状态文本          0x4F8 →  0x518   "PRE-AWAKENING" / "AWAKENED"
-//   觉醒按钮本体          0x500 →  0x520   setVisible + setEnabled（点击入口）
-//   技能描述 Label       0x508 →  0x528   SetLabelText 的目标
-//   等级突破「唤醒」按钮   0x538 →  0x558   勿强制显示，会在 UI 外显示并拦截触摸
-//
-//
+// 相对偏移（7.3.10c）：
+//   obj = *(a1 + 0x310)
+//     +0x00C char_id | +0x0A8 type | +0x0C0 level | +0x0C9 awakened | +0x0CA !awakenIcon
+//     +0x0D0 ability | +0x118 awakenFlag | +0x2D0 specialScene
+//   a1 (CharacterSelect)
+//     +0x310 obj | +0x3E0 glow | +0x4F8 lockIcon | +0x500 lockSub | +0x508 lockBtn
+//     +0x510 awakenIcon | +0x518 awakenText | +0x520 awakenBtn | +0x528 skillDesc | +0x558 uncapBtn
 
 #include <cmath>
 #include <cstdint>
@@ -140,7 +114,8 @@ static bool isCharUnlocked(int cid)
 
 static bool isSkillSealed()
 {
-    auto *gmPtr = *reinterpret_cast<void ***>(g_base + OFF_GameManager_ptr);
+    const uintptr_t gmGot = gameManagerGotAddr();
+    auto *gmPtr = gmGot ? *reinterpret_cast<void ***>(gmGot) : nullptr;
     void *gm = gmPtr ? *gmPtr : nullptr;
     void *sub = gm ? *reinterpret_cast<void **>(static_cast<char *>(gm) + 0x78) : nullptr;
     return sub && (*reinterpret_cast<const uint8_t *>(static_cast<const char *>(sub) + 0xC) != 0);
@@ -460,6 +435,8 @@ int64_t onModifyCharState(int64_t a1, int64_t a2, char a3, char a4, char a5)
     return ((PFN_ModifyCharState)g_modify.cave)(a1, a2, a3, a4, a5);
 }
 
+static uintptr_t g_awakenCallAddr = 0;
+
 int64_t onRefreshCharState(int64_t a1, char a2)
 {
     uintptr_t lr;
@@ -467,11 +444,9 @@ int64_t onRefreshCharState(int64_t a1, char a2)
 
     getPrefs::Awakened();
 
-    uintptr_t off = lr - g_base;
-
     int64_t obj = a1 ? *(int64_t *)(a1 + 784) : 0;
     int cid = obj ? *(int *)(obj + 12) : -1;
-    bool isAwakenBtn = (off == OFF_AWAKEN_CALL);
+    bool isAwakenBtn = (g_awakenCallAddr && lr == g_awakenCallAddr);
 
     int64_t ret = ((PFN_RefreshCharState)g_refresh.cave)(a1, a2);
 
@@ -697,11 +672,8 @@ __attribute__((used)) extern "C" void skillInitCharSelectPresets(int64_t charSel
     fakeOnlineLoadPresets(presets);
     void *old = *reinterpret_cast<void **>(charSelect + 0x498);
     if (old)
-    {
-        reinterpret_cast<void (*)(void *)>(g_base + OFF_OperatorDelete)(old);
-    }
-    int *buf = reinterpret_cast<int *>(
-        reinterpret_cast<void *(*)(size_t)>(g_base + OFF_OperatorNew)(3 * sizeof(int)));
+        gameOpDelete(old);
+    int *buf = reinterpret_cast<int *>(gameOpNew(3 * sizeof(int)));
     buf[0] = presets[0];
     buf[1] = presets[1];
     buf[2] = presets[2];
@@ -854,9 +826,25 @@ void installSkillHook()
 
     (void)replaceFunction(g_base + OFF_Init, (void *)&setupSkill);
 
+    // 在 installTrampoline(OFF_ModifyCharState / OFF_RenderCharUI) 之前解析内部调用点
+    if (uintptr_t bl = arm64::findBlTo(g_base + OFF_ModifyCharState, 0x100, g_base + OFF_RefreshCharState))
+        g_awakenCallAddr = bl + 4;
+
+    uintptr_t awakenCheckAddr = 0;
+    for (size_t off = 0; off < 0x600; off += 4)
+    {
+        const uintptr_t tgt = arm64::decodeBl(g_base + OFF_RenderCharUI + off);
+        if (tgt && readWord(tgt) == 0xF9408C08u && readWord(tgt + 4) == 0xF100011Fu)
+        {
+            awakenCheckAddr = tgt;
+            break;
+        }
+    }
+
     g_refresh = installTrampoline(g_base + OFF_RefreshCharState, (void *)&onRefreshCharState);
     g_render = installTrampoline(g_base + OFF_RenderCharUI, (void *)&onRenderCharUI);
-    g_awaken = installTrampoline(g_base + OFF_AwakenCheck, (void *)&onAwakenCheck);
+    if (awakenCheckAddr)
+        g_awaken = installTrampoline(awakenCheckAddr, (void *)&onAwakenCheck);
     g_modify = installTrampoline(g_base + OFF_ModifyCharState, (void *)&onModifyCharState);
     g_getFrag = installTrampoline(g_base + OFF_Character_getFrag, (void *)&onCharacterGetFrag);
     g_renderOnlineBranch = installTrampoline(g_base + OFF_RenderCharUI_OnlineBranch, (void *)&onRenderCharUIOnlineBranch);
@@ -864,13 +852,10 @@ void installSkillHook()
     g_calcRewards = installTrampoline(g_base + OFF_Result_calcRewards, (void *)&onCalcRewards);
     g_calcRewards_cave = reinterpret_cast<uintptr_t>(g_calcRewards.cave);
     g_rewardInit = installTrampoline(g_base + OFF_Reward_init, (void *)&onRewardInit);
-    /*
-    patchWord(g_base + OFF_CharacterSelect_exitSkipSealLoading, 0xD503201F); // nop cbnz w8, #0x17da7cc（退出角色界面不因技能锁定弹出 LoadingLayer）
-     */
     g_border1_normal = g_base + OFF_CharacterSelect_borderCheck1Normal;
-    g_border1_max = g_base + OFF_CharacterSelect_borderCheck1Max;
+    g_border1_max = g_base + OFF_CharacterSelect_borderCheck1 + 0x10;
     g_border2_normal = g_base + OFF_CharacterSelect_borderCheck2Normal;
-    g_border2_max = g_base + OFF_CharacterSelect_borderCheck2Max;
+    g_border2_max = g_base + OFF_CharacterSelect_borderCheck2 + 0x10;
     (void)installTrampoline(g_base + OFF_CharacterSelect_borderCheck1, (void *)&onBorderCheck1);
     (void)installTrampoline(g_base + OFF_CharacterSelect_borderCheck2, (void *)&onBorderCheck2);
     g_charSelectLoadPresets = installTrampoline(g_base + OFF_CharacterSelect_loadPresets, (void *)&onCharSelectLoadPresets);

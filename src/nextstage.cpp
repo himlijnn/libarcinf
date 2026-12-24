@@ -82,12 +82,14 @@ namespace
         return true;
     }
 
+    static uintptr_t g_bgmDurationTable = 0;
+
     static float getOrigBgmDuration(int id)
     {
         const uint32_t idx = static_cast<uint32_t>(id - 2);
-        if (idx > OFF_NS_BgmDurationMaxIdx)
+        if (!g_bgmDurationTable || idx > OFF_NS_BgmDurationMaxIdx)
             return 0.0f;
-        return reinterpret_cast<const float *>(g_base + OFF_NS_BgmDurationTable)[idx];
+        return reinterpret_cast<const float *>(g_bgmDurationTable)[idx];
     }
 
     static float nsGetBgmDurationHook(int id)
@@ -1054,7 +1056,7 @@ extern "C" __attribute__((visibility("hidden"), used)) TitleListInitRet nsAllocT
     auto *buf = static_cast<int32_t *>(gameOpNew(sizeof(kTitleIds)));
     if (buf)
         memcpy(buf, kTitleIds, sizeof(kTitleIds));
-    return {buf, g_base + OFF_NS_TitleListResume};
+    return {buf, g_base + OFF_NS_TitleListSetup + 0x48};
 }
 
 extern "C" __attribute__((visibility("hidden"), used)) void nsGetTitleNameImpl(
@@ -1138,11 +1140,15 @@ void installNextstageHook()
     if (!g_base)
         return;
 
-    if (readWord(g_base + OFF_NS_TitleListLoopCmp) == OFF_NS_TitleListCmpOrig)
+    // 在 hook OFF_NS_GetBgmDuration 之前，从原函数内解码 duration 表地址
+    g_bgmDurationTable = arm64::findAdrpAdd(g_base + OFF_NS_GetBgmDuration, 0x40);
+
+    if (uintptr_t loopCmp = arm64::findWord(
+            g_base + OFF_NS_TitleListSetup, 0x400, OFF_NS_TitleListCmpOrig))
     {
         patchTrampEntry(g_base + OFF_NS_TitleListSetup,
                         reinterpret_cast<void *>(&nsTitleListSetupStub));
-        patchWord(g_base + OFF_NS_TitleListLoopCmp, OFF_NS_TitleListCmpPatched);
+        patchWord(loopCmp, OFF_NS_TitleListCmpPatched);
     }
 
     g_isUnlockedTramp = installTrampoline(
@@ -1164,9 +1170,12 @@ void installNextstageHook()
     g_createTimelineTramp = installTrampoline(
         g_base + OFF_NS_CreateTimeline,
         reinterpret_cast<void *>(&nsCreateTimelineHook));
-    g_startScreenInitTramp = installTrampoline(
-        g_base + OFF_NS_StartScreen_init,
-        reinterpret_cast<void *>(&nsStartScreenInitHook));
+    if (uintptr_t startInit = rtti::vmethod("10StartScene", 0x4D8))
+    {
+        g_startScreenInitTramp = installTrampoline(
+            startInit,
+            reinterpret_cast<void *>(&nsStartScreenInitHook));
+    }
     g_getBgYOffsetTramp = installTrampoline(
         g_base + OFF_NS_GetBgYOffset,
         reinterpret_cast<void *>(&nsGetBgYOffsetHook));

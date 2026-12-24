@@ -37,23 +37,14 @@
 #define OFF_PreferredSong_init 0x00B44F94
 
 #define OFF_RenderCharUI 0x1A9B86C
-#define OFF_AwakenCheck 0x128CF9C
 #define OFF_RefreshCharState 0xE47EDC
 #define OFF_ModifyCharState 0x18A4D04
 
-#define OFF_AWAKEN_CALL 0x18A4D68
 #define OFF_AWAKEN_CALLER 0xA47908
 
 #define OFF_CHAR101USERNAME_ADD 0x1AC9724
 
 /* SharedPreferences */
-
-#define OFF_UserDefaultSetString 0xD8D5CC
-#define OFF_UserDefaultGetString 0x1383DBC
-#define OFF_UserDefaultSetBool 0xF3D538
-#define OFF_UserDefaultGetBool 0xF87330
-#define OFF_UserDefaultSetInt 0x00EC5380
-#define OFF_UserDefaultGetInt 0x01433E64
 
 /* 设置界面 */
 
@@ -61,7 +52,7 @@
 #define OFF_SET_AUTOPLAY_TBZ_BYTE 0x16415A0
 #define OFF_SET_AUTOPLAY_TBZ_VIRT 0x16415AC
 #define OFF_SET_AUTOPLAY_OFFLINE 0x16416B4 // Unavailable Offline 分支
-#define OFF_SET_AUTOPLAY_GET 0x17CAD90      // 读 staminaNotification（cfg[0x11]）
+#define OFF_SET_AUTOPLAY_GET 0x17CAD90     // 读 staminaNotification（cfg[0x11]）
 #define OFF_SET_AUTOPLAY_TAP 0x1172504     // 原实现走网络提交
 
 // Show Potential 行（→ fakePotential）
@@ -91,7 +82,6 @@
 #define OFF_MainMenuScene_showLoggedInNetworkMenu 0x00D27920
 #define OFF_MainMenuScene_showUserRegisterEnterName 0x01018494
 #define OFF_MainMenuScene_init 0x0140F414
-#define OFF_MainMenuScene_onEnter 0x00AFAB30
 #define OFF_Button_loadTextures 0x0129666C
 #define OFF_ImageView_loadTexture 0x014AE68C
 #define OFF_CharacterManager_getInstance 0x0183A204
@@ -120,51 +110,24 @@
 #define OFF_Story_axiomBtnLight 0x01489D2C
 #define OFF_Story_axiomBtnOpacity 0x0148A394
 #define OFF_Story_axiomBtnOpacitySkip 0x0148A364
-#define OFF_OnlineManager_logout 0x01878018
-#define OFF_OnlineManager_fetchScores 0x019E96DC
 #define OFF_GameResult_create 0x0099F4C4
 #define OFF_RankingLayer_setSong 0x00FB76AC
 #define OFF_RankingLayer_onTabClicked 0x018948A4
 #define OFF_Anomaly_Tempestissimo_update 0x012612B4
-#define OFF_Anomaly_Singularity_init 0x01502444
 #define OFF_Anomaly_GrievousLady_update 0x007B108C
 #define OFF_Anomaly_FractureRay_update 0x01A11ED0
-#define OFF_ResultScene_init 0x0113D588
 #define OFF_ResultScene_showSending 0x00A9AD60
 #define OFF_SendingNode_create 0x00D2EB58
 #define OFF_SendingIcon_create 0x00EF1504
 #define OFF_FontManager_createLabel 0x01A74438
-#define OFF_WorldResultScene_init 0x01AB05F4
-#define OFF_BeyondResultScene_init 0x00C2B1D4
-#define OFF_ResultScene_syncClick 0x013DC274
-#define OFF_ResultScene_syncClick2 0x009D84D8
-#define OFF_ResultScene_syncClick3 0x01050844
-#define OFF_ResultScene_syncClick4 0x00DC44FC
-#define OFF_ResultScene_syncClick5 0x00F07C68
-#define OFF_ResultScene_syncClick6 0x007DCADC
-#define OFF_WorldResultScene_syncClick 0x007D9404
 #define OFF_MainMenuScene_onWorldClick 0x00C764B4
 #define OFF_MainMenuScene_onContinueClick 0x013CE3EC
 #define OFF_MainMenuScene_continueCb 0x016C06FC
-#define OFF_WorldSelect_init 0x00EF165C
+#define OFF_WorldSelect_skipEventTimer 0x01385D64
 #define OFF_MainMenuScene_courseBtnVtable 0x01BFA348
-#define OFF_OnlineManager_worldMapMeCb 0x00EBCE04
-#define OFF_OnlineManager_selectWorldMapCb 0x014ED8EC
-#define OFF_OnlineManager_worldMapStepsCb 0x015602E8
-#define OFF_OnlineManager_worldTokenCb 0x0161DC80
 #define OFF_OnlineManager_selectCharacterCb 0x00CD268C
-#define OFF_OnlineManager_selectCharacterAltCb 0x007DF768
-#define OFF_OnlineManager_selectCharacterIdCb 0x00A8F32C
-#define OFF_OnlineManager_progBoostCb 0x00CDB5C4
 #define OFF_CharacterSelect_exit 0x018A3474
-#define OFF_CourseSelectScene_init 0x01422D04
-#define OFF_OnlineManager_courseMeCb 0x00C7F850
-#define OFF_OnlineManager_startCourse 0x009237D8
-#define OFF_OnlineManager_courseTokenCb 0x008878CC
 #define OFF_OnlineManager_scoreSongCb 0x00D5FE0C
-#define OFF_OnlineManager_purchaseStaminaFragCb 0x00D39380
-#define OFF_OnlineManager_purchaseStaminaCb 0x0196F1D8
-#define OFF_OnlineManager_insightCompleteCb 0x009C8670
 #define OFF_OnlineManager_getInsightState 0x00E5C758
 #define OFF_CharacterSelect_onInsightClick 0x0100E9B4
 #define OFF_CharacterSelect_afterInsightToggle 0x01949094
@@ -172,9 +135,7 @@
 #define OFF_RenderCharUI_insightSyncCheck 0x01A9CFD4
 #define OFF_RenderCharUI_insightOnlineCheck2 0x01A9CFE0
 #define OFF_User_getMemories 0x00AF17CC
-#define OFF_ResultsCourseScene_init 0x00843D34
 #define OFF_ResultsCourseScene_skipNullBtn 0x008447B0
-#define OFF_ResultsCourseScene_syncClick 0x00D34D34
 #define OFF_ResultsCourseScene_showContinue 0x01570408
 #define OFF_CourseSelect_skipDownloadCheck 0x0190E2F8
 #define OFF_GameResult_getScore 0x0096F334
@@ -200,21 +161,12 @@
 /* 存档 */
 
 #define OFF_SEC_NOTSAVED_SET 0x1996718
+#define OFF_ScoreDB_saveScore 0x00E4DDBC
 
 /* 自动游玩 */
 
 #define OFF_AP_SCAN 0xC0FFCC
-#define OFF_AP_SKIP_NOTE 0xC1005C
-#define OFF_AP_MISS_NOTE 0xC105D0
-#define OFF_AP_SKIP_ARC_CHILD 0xC104F4
-#define OFF_AP_MISS_ARC_CHILD 0xC10580
 #define OFF_AP_HIT_FN 0x1496244
-#define OFF_AP_WINDOW_NOTE 0xC105BC
-#define OFF_AP_WINDOW_ARCTAP 0xC1056C
-#define OFF_AP_WINDOW_TAP 0xC104B4
-
-#define OFF_AP_VT_ARC 0x1B3F160
-#define OFF_AP_VT_HOLD 0x1BA7810
 
 /* 潜力值 */
 
@@ -227,18 +179,18 @@
 #define OFF_LabelSetString 0x109E76C         // Label setString(node, std::string*)
 #define OFF_LabelSetColor 0x122B788          // setColor(node, Color4B*, flag)
 #define OFF_MakeFadeIn 0x1A5A80C             // FadeIn(float sec)：目标 opacity 写死 255
-#define OFF_MakeFadeOut 0xE5FDFC            // FadeOut(float sec)
+#define OFF_MakeFadeOut 0xE5FDFC             // FadeOut(float sec)
 #define OFF_MakeDelayTime 0x11DF144          // DelayTime(float sec)
-#define OFF_MakeRemoveSelf 0x8BB494         // RemoveSelf(bool cleanup)
+#define OFF_MakeRemoveSelf 0x8BB494          // RemoveSelf(bool cleanup)
 #define OFF_MakeCallFunc 0x17DCB10           // CallFunc::create(const std::function<void()>&)
 #define OFF_SequenceCreate 0xE17904          // Sequence::create(FiniteTimeAction*, ...)
 #define OFF_MakeMoveBy 0x8355D0              // MoveBy::create(const Vec2*, float)
 #define OFF_WrapAction 0x15FB6F8             // 动作包装（把 MoveBy 包成可参与 Spawn）
 #define OFF_SpawnCreate 0xCAD45C             // Spawn::create(FiniteTimeAction*, ...)
-#define OFF_GetVisibleSize 0x159B6C0          // getVisibleSize —— ABI 是 void f(Size *sret /*x8*/)，必须用 naked 垫片
+#define OFF_GetVisibleSize 0x159B6C0         // getVisibleSize —— ABI 是 void f(Size *sret /*x8*/)，必须用 naked 垫片
 #define OFF_TopBarInit 0x860258              // TopBar::init(std::string, bool, bool, TopBarDelegate*, bool)：x0 = TopBar 实例
 #define OFF_TopBar_showRatingChange 0xD97708 // TopBar/Result 在线结算 RatingChange.csb 动画
-#define OFF_UserCellAnimateRating 0x9C2800  // UserCell::animateRatingUpdate(int)：淡出 → 重跑 setupRating → 淡入
+#define OFF_UserCellAnimateRating 0x9C2800   // UserCell::animateRatingUpdate(int)：淡出 → 重跑 setupRating → 淡入
 
 /* 角色预设 (Loadout / Presets) */
 #define OFF_GameManager_ptr 0x01C28348
@@ -246,22 +198,16 @@
 #define OFF_CharacterManager_saveSelected 0x009D62CC
 #define OFF_CharacterManager_getAvatarCharId 0x0096F8AC
 #define OFF_CharacterSelect_onSelectAvatarSlot 0x00E34C40
-#define OFF_OperatorNew 0x01AFB050
-#define OFF_OperatorDelete 0x01AFB070
 #define OFF_CharacterSelect_loadPresets 0x01AAB5FC
 #define OFF_CharacterSelect_loadPresetsDone 0x01AAB678
 #define OFF_CharacterSelect_presetCheck 0x01AAB6C0
-#define OFF_CharacterSelect_presetBypassLogin 0x01AAB6C4
 #define OFF_CharacterSelect_presetCheckDone 0x01AAB6D0
 #define OFF_CharacterSelect_presetCheckEmpty 0x01AAB6E8
 #define OFF_CharacterSelect_onSelectLoadoutSlot 0x00852054
 #define OFF_CharacterSelect_onAwakenToggle 0x01472504
-#define OFF_CharacterSelect_exitSkipSealLoading 0x018A3640
 #define OFF_CharacterSelect_borderCheck1 0x009BECD8
-#define OFF_CharacterSelect_borderCheck1Max 0x009BECE8
 #define OFF_CharacterSelect_borderCheck1Normal 0x009BEEE4
 #define OFF_CharacterSelect_borderCheck2 0x009BF028
-#define OFF_CharacterSelect_borderCheck2Max 0x009BF038
 #define OFF_CharacterSelect_borderCheck2Normal 0x009BF0E8
 #define OFF_TopBar_hasPresets 0x00872A0C
 #define OFF_TopBar_openPresetsDrawer 0x016BB934
@@ -300,7 +246,7 @@
 #define OFF_VT_TIMELINE_CLEAR_LAST_FRAME 0x88
 #define OFF_VT_TIMELINE_ADD_FRAME_END_CB 0x120
 
-/* Next Stage 启动动画与 Title Screen 设置项（6.1.13c 迁移至 7.3.0c） */
+/* Next Stage 启动动画与 Title Screen 设置项 */
 #define OFF_NS_SpriteCreate 0xF83410
 #define OFF_NS_SpriteCreateWithTexture 0x139574C
 #define OFF_NS_LayerColorCreate 0x17C8A1C
@@ -323,8 +269,6 @@
 #define OFF_NS_AudioSeekMs 0x1593274
 #define OFF_NS_GetBgmPath 0x149FA3C
 #define OFF_NS_GetBgmDuration 0x15DFD58
-#define OFF_NS_BgmDurationTable 0x43A954
-#define OFF_NS_StartScreen_init 0x1A52CD4
 #define OFF_NS_StartScreen_onLoadingEnd 0xB6EC98
 #define OFF_NS_StartScreen_onLoadingEndDelayed 0x11EE214
 #define OFF_NS_StartScreen_preScrollCheck1 0x1596AA4
@@ -338,8 +282,6 @@
 #define OFF_NS_GetBgYOffset 0x11F5274
 #define OFF_NS_DestY 0x1C90C70
 #define OFF_NS_TitleListSetup 0x187F6C8
-#define OFF_NS_TitleListResume 0x187F710
-#define OFF_NS_TitleListLoopCmp 0x187F984
 #define OFF_NS_IsTitleScreenUnlocked 0x1485740
 #define OFF_NS_GetTitleScreenName 0x1A2AB04
 #define OFF_NS_GetTitleScreenThumbPath 0xAF4B4C
@@ -1075,8 +1017,7 @@ inline constexpr CharInfo g_char_info[] = {
     {100, 60, 101, 60, false, "skill_ilith_halloween", ""},
     {101, 66, 63, 72, false, "skill_stream_palette", ""},
     {102, 74, 85, 72, true, "skill_amiya", ""},
-    {103, 78, 50, 82, false, "skill_nonoka_winter", ""}
-};
+    {103, 78, 50, 82, false, "skill_nonoka_winter", ""}};
 
 inline constexpr int g_char_num = (int)(sizeof(g_char_info) / sizeof(g_char_info[0]));
 

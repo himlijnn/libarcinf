@@ -317,7 +317,7 @@ namespace fakeonline
         g_profileCardOnBannerSelected = installTrampoline(
             g_base + OFF_ProfileCardLayer_onBannerSelected,
             reinterpret_cast<void *>(&onProfileCardBannerSelected));
-        patchWord(g_base + OFF_ProfileCard_skipSaveLoading, 0x14000008); // b #0x12c3b3c
+        patchWord(g_base + OFF_ProfileCard_skipSaveLoading, 0x14000008); // b +0x20 跳过 LoadingLayer
         g_profileSaveOptions = installTrampoline(
             g_base + OFF_ProfileCard_saveOptions,
             reinterpret_cast<void *>(&onProfileSaveOptions));

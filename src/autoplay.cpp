@@ -6,14 +6,14 @@
 #include "hook.hpp"
 #include "offset.hpp"
 #include "online/shared.hpp"
+#include "rtti.hpp"
 #include "shared.hpp"
 #include "trampoline.hpp"
 
 struct ApSite
 {
-    uint32_t at;      // 站点偏移
-    uint32_t skip;    // 非 0 = 把该指令换成跳到 skip（漏键 → 跳过）
-    uint32_t newWord; // skip == 0 时用来改位域
+    uintptr_t addr;   // 运行时站点地址（由 OFF_AP_SCAN 扫描得出）
+    uint32_t newWord; // 非 stub 站点用来改位域
     uint32_t selfMask;
 };
 
@@ -28,13 +28,16 @@ static constexpr int AP_SITE_COUNT = 5;
 // 窗口判定里要改的位域：`add w8, w10, #imm` 的 imm12 部分（掩码 0x003FFC00）。
 static constexpr uint32_t AP_WINDOW_IMM = 0xFFFu << 10;
 
-static const ApSite g_ap_sites[AP_SITE_COUNT] = {
-    {OFF_AP_MISS_NOTE, OFF_AP_SKIP_NOTE, 0, 0},
-    {OFF_AP_MISS_ARC_CHILD, OFF_AP_SKIP_ARC_CHILD, 0, 0},
-    {OFF_AP_WINDOW_TAP, 0, 0x11000148, AP_WINDOW_IMM},
-    {OFF_AP_WINDOW_NOTE, 0, 0x11000148, AP_WINDOW_IMM},
-    {OFF_AP_WINDOW_ARCTAP, 0, 0x11000148, AP_WINDOW_IMM},
+static ApSite g_ap_sites[AP_SITE_COUNT] = {
+    {0, 0, 0},
+    {0, 0, 0},
+    {0, 0x11000148, AP_WINDOW_IMM},
+    {0, 0x11000148, AP_WINDOW_IMM},
+    {0, 0x11000148, AP_WINDOW_IMM},
 };
+
+static uintptr_t g_ap_vt_arc = 0;
+static uintptr_t g_ap_vt_hold = 0;
 
 // 前两个站点用 asm stub 接管，其余直接改指令字。
 static constexpr int AP_STUB_COUNT = 2;
@@ -134,8 +137,8 @@ static void tickLongNotes(uintptr_t ctx)
     {
         const uintptr_t note = rdptr(slot);
         const uintptr_t vt = rdptr(note);
-        const bool isArc = (vt == g_base + OFF_AP_VT_ARC);
-        const bool isHold = (vt == g_base + OFF_AP_VT_HOLD);
+        const bool isArc = (g_ap_vt_arc && vt == g_ap_vt_arc);
+        const bool isHold = (g_ap_vt_hold && vt == g_ap_vt_hold);
         if (!isArc && !isHold)
             continue;
 
@@ -250,7 +253,9 @@ static void applyWordSite(int index, int on, uintptr_t addr)
 
 static void applySite(int index, int on)
 {
-    const uintptr_t addr = g_base + g_ap_sites[index].at;
+    const uintptr_t addr = g_ap_sites[index].addr;
+    if (!addr)
+        return;
     if (isStubSite(index))
         applyStubSite(index, on, addr);
     else
@@ -282,7 +287,7 @@ void autoplayApply(int on)
         return;
 
 #if enableSecurityHook
-    if (fakeOnlineIsInCourseMode() || fakeOnlineIsInWorldMode())
+    if (fakeOnlineIsInCourseMode())
         on = 0;
 #endif
 
@@ -303,7 +308,7 @@ void autoplayApply(int on)
 int64_t onNoteScan(int64_t ctx, int64_t note)
 {
 #if enableSecurityHook
-    if (settingsIsAutoPlay() && !fakeOnlineIsInCourseMode() && !fakeOnlineIsInWorldMode())
+    if (settingsIsAutoPlay() && !fakeOnlineIsInCourseMode())
         tickLongNotes(static_cast<uintptr_t>(ctx));
 #else
     if (settingsIsAutoPlay())
@@ -364,20 +369,49 @@ __attribute__((naked, used)) static void apHitStubArcChild()
 
 void installAutoplayHook()
 {
+    g_ap_vt_arc = rtti::vtable("12LogicArcNote");
+    g_ap_vt_hold = rtti::vtable("13LogicHoldNote");
+
+    // 从 OFF_AP_SCAN 内扫描 3 处超时窗口指令与紧随其后 +0x14 的 miss 调用点
+    const uintptr_t scanBase = g_base + OFF_AP_SCAN;
+    uintptr_t winTap = 0, winArcTap = 0, winNote = 0;
+    for (size_t off = 0; off < 0x700; off += 4)
+    {
+        const uint32_t w = readWord(scanBase + off);
+        if (w == 0x11019148u) // add w8, w10, #0x64
+        {
+            if (!winTap)
+                winTap = scanBase + off;
+            else if (!winArcTap)
+                winArcTap = scanBase + off;
+        }
+        else if (w == 0x11032148u && !winNote) // add w8, w10, #0xc8
+        {
+            winNote = scanBase + off;
+        }
+    }
+    if (winNote && arm64::decodeBl(winNote + 0x14))
+        g_ap_sites[AP_SITE_MISS_NOTE].addr = winNote + 0x14;
+    if (winArcTap && arm64::decodeBl(winArcTap + 0x14))
+        g_ap_sites[AP_SITE_MISS_ARC_CHILD].addr = winArcTap + 0x14;
+    g_ap_sites[AP_SITE_WINDOW_TAP].addr = winTap;
+    g_ap_sites[AP_SITE_WINDOW_NOTE].addr = winNote;
+    g_ap_sites[AP_SITE_WINDOW_ARCTAP].addr = winArcTap;
+
     // 备份站点原指令与入口序言。此时不碰游戏代码，也不读存档。
     for (int i = 0; i < AP_SITE_COUNT; i++)
-        if (!isStubSite(i))
-            g_ap_orig[i] = readWord(g_base + g_ap_sites[i].at);
+        if (!isStubSite(i) && g_ap_sites[i].addr)
+            g_ap_orig[i] = readWord(g_ap_sites[i].addr);
 
     g_ap_hit_fn = g_base + OFF_AP_HIT_FN;
 
     for (int k = 0; k < 4; k++)
-        g_ap_entry_save[k] = readWord(g_base + OFF_AP_SCAN + 4 * k);
+        g_ap_entry_save[k] = readWord(scanBase + 4 * k);
 
     // 洞穴必须无条件建：关闭状态下之后也可能被打开。
     if (!g_ap_scan.cave)
     {
-        g_ap_scan.addr = g_base + OFF_AP_SCAN;
+        g_ap_scan.addr = scanBase;
         g_ap_scan.cave = makeTrampCave(g_ap_entry_save, g_ap_scan.addr + 16);
     }
 }

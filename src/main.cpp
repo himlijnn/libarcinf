@@ -3,6 +3,7 @@
 
 #include "hook.hpp"
 #include "offset.hpp"
+#include "rtti.hpp"
 #include "trampoline.hpp"
 
 uintptr_t g_base = 0;
@@ -22,7 +23,7 @@ struct StaticPatch
 };
 
 static constexpr StaticPatch kStaticPatches[] = {
-    {OFF_CharacterSelect_presetBypassLogin, 0x52800020},
+    {OFF_CharacterSelect_presetCheck + 4, 0x52800020},
 };
 
 static void applyStaticPatches()
@@ -39,6 +40,8 @@ extern "C" __attribute__((visibility("default"))) jint JNICALL JNI_OnLoad(JavaVM
 
     if (!safeModuleBase())
         return JNI_VERSION_1_6;
+
+    rtti::init();
 
 #if enableFakeOnlineHook
     applyStaticPatches();

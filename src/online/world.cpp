@@ -542,10 +542,6 @@ namespace fakeonline
             if (isFakeOnline())
             {
                 enterWorldModeSpoof();
-#if enableSecurityHook
-                autoplayApply(0);
-                securityApply(0);
-#endif
             }
             ScopedWorldSpoof spoof(true);
             reinterpret_cast<void (*)(void *, void *, const int *)>(
@@ -615,10 +611,6 @@ namespace fakeonline
             {
                 g_continueClickMs = getFakeNowEpochMs();
                 enterWorldModeSpoof();
-#if enableSecurityHook
-                autoplayApply(0);
-                securityApply(0);
-#endif
             }
             ScopedWorldSpoof spoof(true);
             reinterpret_cast<void (*)(void *, void *, const int *)>(
@@ -1376,10 +1368,6 @@ namespace fakeonline
             return;
         g_worldModeSpoofActive = false;
         exitPersistentOnlineSpoof();
-#if enableSecurityHook
-        autoplayApply(settingsIsAutoPlay());
-        securityApply(0);
-#endif
     }
 
     void resetFakeWorldRuntimeState()
@@ -1427,6 +1415,10 @@ namespace fakeonline
 
     void installWorldHooks()
     {
+        auto hookIf = [](uintptr_t addr, void *fn) -> Trampoline
+        {
+            return addr ? installTrampoline(addr, fn) : Trampoline{};
+        };
         g_mainMenuWorldClick = installTrampoline(
             g_base + OFF_MainMenuScene_onWorldClick,
             reinterpret_cast<void *>(&onMainMenuWorldClick));
@@ -1436,42 +1428,42 @@ namespace fakeonline
         g_continueCb = installTrampoline(
             g_base + OFF_MainMenuScene_continueCb,
             reinterpret_cast<void *>(&onContinueCb));
-        g_worldSelectInit = installTrampoline(
-            g_base + OFF_WorldSelect_init,
+        g_worldSelectInit = hookIf(
+            rtti::vmethod("18ChapterSelectScene", 0x4D8),
             reinterpret_cast<void *>(&onWorldSelectInit));
-        patchWord(g_base + 0x00A10434, 0xD503201F); // NOP: chapters[0] 不再强制显示 EVENT 倒计时
-        g_worldMapMeCb = installTrampoline(
-            g_base + OFF_OnlineManager_worldMapMeCb,
+        patchWord(g_base + OFF_WorldSelect_skipEventTimer, 0xD503201F); // NOP: chapters[0] 不再强制显示 EVENT 倒计时
+        g_worldMapMeCb = hookIf(
+            rtti::stdFunc("13OnlineManager17fetchWorldMapData", "HttpResponse"),
             reinterpret_cast<void *>(&onWorldMapMeCb));
-        g_selectWorldMapCb = installTrampoline(
-            g_base + OFF_OnlineManager_selectWorldMapCb,
+        g_selectWorldMapCb = hookIf(
+            rtti::stdFunc("13OnlineManager14selectWorldMap", "HttpResponse"),
             reinterpret_cast<void *>(&onSelectWorldMapCb));
-        g_worldMapStepsCb = installTrampoline(
-            g_base + OFF_OnlineManager_worldMapStepsCb,
+        g_worldMapStepsCb = hookIf(
+            rtti::stdFunc("13OnlineManager22fetchWorldMapStepsData", "HttpResponse"),
             reinterpret_cast<void *>(&onWorldMapStepsCb));
-        g_worldTokenCb = installTrampoline(
-            g_base + OFF_OnlineManager_worldTokenCb,
+        g_worldTokenCb = hookIf(
+            rtti::stdFunc("13OnlineManager13getWorldToken", "HttpResponse"),
             reinterpret_cast<void *>(&onWorldTokenCb));
         g_selectCharacterCb = installTrampoline(
             g_base + OFF_OnlineManager_selectCharacterCb,
             reinterpret_cast<void *>(&onSelectCharacterCb));
-        g_selectCharacterAltCb = installTrampoline(
-            g_base + OFF_OnlineManager_selectCharacterAltCb,
+        g_selectCharacterAltCb = hookIf(
+            rtti::stdFunc("13OnlineManager13logDictionary", "HttpResponse"),
             reinterpret_cast<void *>(&onSelectCharacterAltCb));
-        g_selectCharacterIdCb = installTrampoline(
-            g_base + OFF_OnlineManager_selectCharacterIdCb,
+        g_selectCharacterIdCb = hookIf(
+            rtti::stdFunc("13OnlineManager21setAllProfileCardData", "HttpResponse"),
             reinterpret_cast<void *>(&onSelectCharacterIdCb));
-        g_progBoostCb = installTrampoline(
-            g_base + OFF_OnlineManager_progBoostCb,
+        g_progBoostCb = hookIf(
+            rtti::stdFunc("13OnlineManager17purchaseProgBoost", "HttpResponse"),
             reinterpret_cast<void *>(&onProgBoostCb));
         g_charSelectExit = installTrampoline(
             g_base + OFF_CharacterSelect_exit,
             reinterpret_cast<void *>(&onCharSelectExit));
-        g_onlineScoreSong = installTrampoline(
-            g_base + 0x00AE13E0,
+        g_onlineScoreSong = hookIf(
+            rtti::vmethod("13OnlineManager", 0xB0),
             reinterpret_cast<void *>(&onOnlineScoreSong));
-        g_insightCompleteCb = installTrampoline(
-            g_base + OFF_OnlineManager_insightCompleteCb,
+        g_insightCompleteCb = hookIf(
+            rtti::stdFunc("13OnlineManager23markInsightFlagComplete", "HttpResponse"),
             reinterpret_cast<void *>(&onInsightCompleteCb));
     }
 } // namespace fakeonline
