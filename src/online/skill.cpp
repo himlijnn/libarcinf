@@ -122,8 +122,8 @@ void fakeOnlineRefreshInsightRenderPatch(void)
 }
 
 void fakeOnlineApplyCharSkillStats(
-    int64_t obj, int cid, float baseFrag, float baseProg, float baseOverdrive,
-    float &outFrag, float &outProg, float &outOverdrive)
+    int64_t obj, int cid, float baseFrag, float baseProg, float baseover,
+    float &outFrag, float &outProg, float &outover)
 {
     if (!obj)
         return;
@@ -147,7 +147,7 @@ void fakeOnlineApplyCharSkillStats(
         const int bonus = (s > 50) ? 50 : (s < 0 ? 0 : s);
         outFrag = baseFrag + static_cast<float>(bonus);
         outProg = baseProg + static_cast<float>(bonus);
-        outOverdrive = baseOverdrive + static_cast<float>(bonus);
+        outover = baseover + static_cast<float>(bonus);
     }
     else if (cid == 71)
     {
@@ -196,7 +196,7 @@ namespace fakeonline
             out.has_uncap = ci->has_uncap;
             out.frag = ci->frag;
             out.prog = ci->prog;
-            out.overdrive = ci->overdrive;
+            out.over = ci->over;
             out.skill_id = (out.is_uncapped && ci->skill_id_uncap && ci->skill_id_uncap[0] != 0)
                                ? ci->skill_id_uncap
                                : (ci->skill_id ? ci->skill_id : "");
@@ -206,7 +206,7 @@ namespace fakeonline
         {
             out.frag = 0.0f;
             out.prog = 0.0f;
-            out.overdrive = 0.0f;
+            out.over = 0.0f;
             return;
         }
 
@@ -219,7 +219,7 @@ namespace fakeonline
             const int bonus = std::clamp(potentialCountBeyondScores(), 0, 50);
             out.frag += static_cast<float>(bonus);
             out.prog += static_cast<float>(bonus);
-            out.overdrive += static_cast<float>(bonus);
+            out.over += static_cast<float>(bonus);
         }
 
         if (!play)
@@ -239,23 +239,23 @@ namespace fakeonline
             {
                 const float inc = static_cast<float>(play->health) / 10.0f;
                 out.over_skill_increase += inc;
-                out.overdrive += inc;
+                out.over += inc;
             }
         }
         else if (std::strcmp(out.skill_id, "skill_vita_arc") == 0)
         {
-            const float dec = std::min(static_cast<float>(play->far / 2), out.overdrive);
+            const float dec = std::min(static_cast<float>(play->far / 2), out.over);
             out.over_skill_increase -= dec;
-            out.overdrive -= dec;
+            out.over -= dec;
         }
         else if (std::strcmp(out.skill_id, "skill_mika") == 0)
         {
             if (play->clear_type != 0 && isMikaSong(songId))
             {
                 out.prog_skill_increase += out.prog;
-                out.over_skill_increase += out.overdrive;
+                out.over_skill_increase += out.over;
                 out.prog *= 2.0f;
-                out.overdrive *= 2.0f;
+                out.over *= 2.0f;
             }
         }
         else if (std::strcmp(out.skill_id, "skill_hikari_selene") == 0)
@@ -266,7 +266,7 @@ namespace fakeonline
                 out.prog_skill_increase += inc;
                 out.over_skill_increase += inc;
                 out.prog += inc;
-                out.overdrive += inc;
+                out.over += inc;
             }
         }
         else if (std::strcmp(out.skill_id, "skill_selene") == 0)
@@ -307,7 +307,7 @@ namespace fakeonline
                 out.prog_skill_increase += inc;
                 out.over_skill_increase += inc;
                 out.prog += inc;
-                out.overdrive += inc;
+                out.over += inc;
             }
         }
         else if (std::strcmp(out.skill_id, "skill_hikari_tairitsu_debut") == 0)
@@ -317,7 +317,7 @@ namespace fakeonline
                 out.prog_skill_increase += 20.0f;
                 out.over_skill_increase += 20.0f;
                 out.prog += 20.0f;
-                out.overdrive += 20.0f;
+                out.over += 20.0f;
             }
         }
         else if (std::strcmp(out.skill_id, "skill_stream_palette") == 0)
@@ -327,7 +327,7 @@ namespace fakeonline
                 out.prog_skill_increase += 20.0f;
                 out.over_skill_increase += 20.0f;
                 out.prog += 20.0f;
-                out.overdrive += 20.0f;
+                out.over += 20.0f;
             }
         }
         else if (std::strcmp(out.skill_id, "skill_ilith_ivy") == 0)
@@ -343,7 +343,7 @@ namespace fakeonline
                 else
                 {
                     out.over_skill_increase += 10.0f;
-                    out.overdrive += 10.0f;
+                    out.over += 10.0f;
                 }
             }
         }
@@ -360,7 +360,7 @@ namespace fakeonline
                 else
                 {
                     out.over_skill_increase -= 10.0f;
-                    out.overdrive -= 10.0f;
+                    out.over -= 10.0f;
                 }
             }
         }
@@ -377,7 +377,7 @@ namespace fakeonline
                 else
                 {
                     out.over_skill_increase += 5.0f;
-                    out.overdrive += 5.0f;
+                    out.over += 5.0f;
                 }
             }
         }

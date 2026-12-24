@@ -208,20 +208,20 @@ static void applyCharStats(int64_t obj, int cid)
         return;
     float frag = ci->frag;
     float prog = ci->prog;
-    float overdrive = ci->overdrive;
+    float over = ci->over;
     const int level = ci->has_uncap ? 30 : 20;
 
     if (!fakeOnlineIsOnlineMode())
     {
         frag = 0.0f;
         prog = 0.0f;
-        overdrive = 0.0f;
+        over = 0.0f;
     }
-    fakeOnlineApplyCharSkillStats(obj, cid, ci->frag, ci->prog, ci->overdrive, frag, prog, overdrive);
+    fakeOnlineApplyCharSkillStats(obj, cid, ci->frag, ci->prog, ci->over, frag, prog, over);
 
     *reinterpret_cast<float *>(obj + 0xAC) = frag;
     *reinterpret_cast<float *>(obj + 0xB0) = prog;
-    *reinterpret_cast<float *>(obj + 0xB4) = overdrive;
+    *reinterpret_cast<float *>(obj + 0xB4) = over;
     *reinterpret_cast<int *>(obj + 0xB8) = static_cast<int>(frag);
     *reinterpret_cast<int *>(obj + 0xBC) = ci->has_uncap ? 25000 : 10000;
     *reinterpret_cast<int *>(obj + 0xC0) = level;

@@ -179,7 +179,7 @@ namespace fakeonline
         const char *skill_id = "";
         float frag = 50.0f;
         float prog = 50.0f;
-        float overdrive = 50.0f;
+        float over = 50.0f;
         float prog_skill_increase = 0.0f;
         float over_skill_increase = 0.0f;
     };
@@ -274,8 +274,8 @@ void fakeOnlineOnTopBarInit(void *topBar, const void *title, int a2, int a3, int
 void fakeOnlineRefreshInsightRenderPatch(void);
 void fakeOnlineInstallSkillHooks(void);
 void fakeOnlineApplyCharSkillStats(
-    int64_t obj, int cid, float baseFrag, float baseProg, float baseOverdrive,
-    float &outFrag, float &outProg, float &outOverdrive);
+    int64_t obj, int cid, float baseFrag, float baseProg, float baseover,
+    float &outFrag, float &outProg, float &outover);
 void fakeOnlineSetupLoggedOutNetwork(void *root);
 void fakeOnlineOnLoggedOutNetworkLoaded(void *root);
 void fakeOnlineApplyToUserCell(void *panel, void *root);

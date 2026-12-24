@@ -1345,8 +1345,8 @@ namespace fakeonline
             "{\"success\":true,\"value\":{"
             "\"rewards\":[],\"cores\":[],"
             "\"char_stats\":{\"character_id\":%d,\"exp\":%d,\"level_exp\":%d,\"level\":%d,"
-            "\"frag\":%.2f,\"prog\":%.2f,\"overdrive\":%.2f%s},"
-            "\"exp\":%d,\"level_exp\":%d,\"level\":%d,\"frag\":%.2f,\"prog\":%.2f,\"overdrive\":%.2f,"
+            "\"frag\":%.2f,\"prog\":%.2f,\"over\":%.2f%s},"
+            "\"exp\":%d,\"level_exp\":%d,\"level\":%d,\"frag\":%.2f,\"prog\":%.2f,\"over\":%.2f,"
             "\"base_progress\":%.2f,\"progress\":%.2f,"
             "\"partner_adjusted_prog\":%.2f,\"progress_partial_after_stat\":%.2f,"
             "\"pre_boost_progress\":%.2f,\"partner_multiply\":%.4f,"
@@ -1358,8 +1358,8 @@ namespace fakeonline
             "\"stamina_multiply\":%d,\"fragment_multiply\":%d,\"prog_boost_multiply\":%d,\"subscription_multiply\":130,"
             "\"beyond_boost_gauge\":%.2f,\"beyond_boost_gauge_usage\":0,\"world_mode_locked_end_ts\":%lld%s}}",
             charId, charExp, charExp, charLevel,
-            stats.frag, stats.prog, stats.overdrive, extraCharStats,
-            charExp, charExp, charLevel, stats.frag, stats.prog, stats.overdrive,
+            stats.frag, stats.prog, stats.over, extraCharStats,
+            charExp, charExp, charLevel, stats.frag, stats.prog, stats.over,
             baseProg, totalProg,
             static_cast<double>(stats.prog), preBoostProg, preBoostProg, partnerMult,
             progressBeforeSubBoost, subBoostAmount, totalProg,
